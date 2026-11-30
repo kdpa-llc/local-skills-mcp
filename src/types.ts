@@ -17,3 +17,32 @@ export interface Skill {
   path: string;
   source: string; // Which directory the skill came from
 }
+
+/**
+ * Options controlling skill discovery behavior.
+ */
+export interface SkillLoaderOptions {
+  /** Recursively scan nested directories until SKILL.md is found. Default: false. */
+  recursive?: boolean;
+  /** Maximum recursion depth when recursive is enabled. Default: 8. */
+  maxDepth?: number;
+  /** Hidden directory names to descend into during recursive scan (for example, [".system"]). */
+  includeHiddenDirs?: string[];
+}
+
+/**
+ * Summary entry returned by skill search.
+ */
+export interface SkillSearchResult {
+  name: string;
+  description: string;
+  source: string;
+}
+
+/**
+ * Options for LocalSkillsServer.
+ */
+export interface LocalSkillsServerOptions extends SkillLoaderOptions {
+  /** Keep get_skill description short instead of listing every discovered skill. */
+  compact?: boolean;
+}

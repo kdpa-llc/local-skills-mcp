@@ -113,7 +113,7 @@ describe("validation and evaluation registry boundaries", () => {
     // Match the existing canonical convention: Windows symlinks can require
     // privileges that are not available to CI workers.
     it.skipIf(process.platform === "win32")(
-      `${tool} rejects a symlinked skill directory before processing`,
+      `${tool} accepts a valid symlinked skill directory through the registry`,
       async () => {
         await fs.symlink(
           path.dirname(outsideFile),
@@ -124,18 +124,84 @@ describe("validation and evaluation registry boundaries", () => {
           params: { name: tool, arguments: { skill_name: "linked" } },
         });
 
+        expect(result.content[0]?.text).not.toContain("Error:");
+        if (tool === "validate_skill") {
+          expect(mocks.validate).toHaveBeenCalledWith(
+            path.join(skills, "linked", "SKILL.md")
+          );
+        } else {
+          expect(mocks.evaluate).toHaveBeenCalledWith(
+            expect.objectContaining({
+              skill_name: "linked",
+              skill_path: path.join(skills, "linked"),
+            }),
+            expect.any(String)
+          );
+        }
+      }
+    );
+
+    it.skipIf(process.platform === "win32")(
+      `${tool} rejects a broken symlink before processing`,
+      async () => {
+        await fs.symlink(
+          path.join(root!, "does-not-exist"),
+          path.join(skills, "broken-link"),
+          "dir"
+        );
+        const result = await callTool({
+          params: { name: tool, arguments: { skill_name: "broken-link" } },
+        });
+
         expect(result.content).toEqual([
           {
             type: "text",
-            text: expect.stringContaining('Error: Skill "linked" not found.'),
+            text: expect.stringContaining(
+              'Error: Skill "broken-link" not found.'
+            ),
           },
         ]);
         expect(mocks.validate).not.toHaveBeenCalled();
         expect(mocks.evaluate).not.toHaveBeenCalled();
-        expect(await fs.readFile(outsideFile, "utf8")).toBe("outside fixture");
+      }
+    );
+
+    it.skipIf(process.platform === "win32")(
+      `${tool} rejects a symlink to a directory without SKILL.md`,
+      async () => {
+        const emptyTarget = path.join(root!, "empty-target");
+        await fs.mkdir(emptyTarget);
+        await fs.symlink(emptyTarget, path.join(skills, "no-skill"), "dir");
+        const result = await callTool({
+          params: { name: tool, arguments: { skill_name: "no-skill" } },
+        });
+
+        expect(result.content).toEqual([
+          {
+            type: "text",
+            text: expect.stringContaining('Error: Skill "no-skill" not found.'),
+          },
+        ]);
+        expect(mocks.validate).not.toHaveBeenCalled();
+        expect(mocks.evaluate).not.toHaveBeenCalled();
       }
     );
   }
+
+  it.skipIf(process.platform === "win32")(
+    "get_skill_file rejects a symlink inside a skill pointing outside the skill directory",
+    async () => {
+      await fs.symlink(outsideFile, path.join(skills, "regular", "escape.md"));
+      const result = await callTool({
+        params: {
+          name: "get_skill_file",
+          arguments: { skill_name: "regular", relative_path: "escape.md" },
+        },
+      });
+
+      expect(result.content[0]?.text).toContain("Error: Access denied");
+    }
+  );
 
   it("validates a malformed skill on a cold registry without parsing it first", async () => {
     const result = await callTool({

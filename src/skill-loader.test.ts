@@ -574,4 +574,278 @@ This is the content that should not be loaded`
       expect(names).not.toContain("startup-hook-skill");
     });
   });
+
+  describe("symlink and recursive discovery", () => {
+    async function writeSkill(
+      dir: string,
+      name: string,
+      description = `${name} description`
+    ) {
+      const skillPath = path.join(dir, name);
+      await fs.mkdir(skillPath, { recursive: true });
+      await fs.writeFile(
+        path.join(skillPath, "SKILL.md"),
+        `---\nname: ${name}\ndescription: ${description}\n---\n\nBody for ${name}\n`
+      );
+      return skillPath;
+    }
+
+    it.skipIf(process.platform === "win32")(
+      "should discover symlinked skill directories and skip broken or non-dir symlinks",
+      async () => {
+        const externalDir = path.join(tempDir, "external");
+        const linkedTarget = await writeSkill(externalDir, "linked-skill");
+        const skillsRoot = path.join(tempDir, "root");
+        await fs.mkdir(skillsRoot, { recursive: true });
+
+        await fs.symlink(linkedTarget, path.join(skillsRoot, "linked-skill"));
+        await fs.symlink(
+          path.join(tempDir, "missing-target"),
+          path.join(skillsRoot, "broken-link")
+        );
+        const plainFile = path.join(tempDir, "plain.txt");
+        await fs.writeFile(plainFile, "hello");
+        await fs.symlink(plainFile, path.join(skillsRoot, "file-link"));
+
+        skillLoader = new SkillLoader([skillsRoot]);
+        const skills = await skillLoader.discoverSkills();
+
+        expect(skills).toEqual(["linked-skill"]);
+        const loaded = await skillLoader.loadSkill("linked-skill");
+        expect(loaded.content).toBe("Body for linked-skill");
+      }
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "should avoid infinite loops on circular symlinks",
+      async () => {
+        const skillsRoot = path.join(tempDir, "cyclic");
+        const nested = path.join(skillsRoot, "group", "inner");
+        await fs.mkdir(nested, { recursive: true });
+        await writeSkill(nested, "deep-skill");
+        await fs.symlink(skillsRoot, path.join(skillsRoot, "self-loop"));
+        await fs.symlink(
+          path.join(skillsRoot, "group"),
+          path.join(nested, "parent-loop")
+        );
+
+        skillLoader = new SkillLoader([skillsRoot], { recursive: true });
+        const skills = await skillLoader.discoverSkills();
+
+        expect(skills).toEqual(["deep-skill"]);
+      }
+    );
+
+    it("should recursively discover grouped skills, stop at SKILL.md, and respect hidden dirs", async () => {
+      const skillsRoot = path.join(tempDir, "grouped");
+      const groupA = path.join(skillsRoot, "team-a");
+      const outerSkill = await writeSkill(groupA, "outer-skill");
+      // Nested SKILL.md inside an existing skill must not be discovered separately
+      await writeSkill(path.join(outerSkill, "templates"), "nested-template");
+      // Hidden dirs are skipped unless explicitly allowed
+      await writeSkill(path.join(skillsRoot, ".staging"), "staged-skill");
+      await writeSkill(path.join(skillsRoot, ".system"), "system-skill");
+
+      const flatLoader = new SkillLoader([skillsRoot]);
+      expect(await flatLoader.discoverSkills()).toEqual([]);
+
+      const recursiveLoader = new SkillLoader([skillsRoot], {
+        recursive: true,
+      });
+      expect(await recursiveLoader.discoverSkills()).toEqual(["outer-skill"]);
+
+      const withHiddenLoader = new SkillLoader([skillsRoot], {
+        recursive: true,
+        includeHiddenDirs: [".system"],
+      });
+      expect(await withHiddenLoader.discoverSkills()).toEqual([
+        "outer-skill",
+        "system-skill",
+      ]);
+    });
+
+    it("should respect maxDepth in recursive mode", async () => {
+      const skillsRoot = path.join(tempDir, "deep");
+      await writeSkill(path.join(skillsRoot, "a", "b"), "too-deep");
+      await writeSkill(path.join(skillsRoot, "a"), "shallow-enough");
+
+      const loader = new SkillLoader([skillsRoot], {
+        recursive: true,
+        maxDepth: 1,
+      });
+      expect(await loader.discoverSkills()).toEqual(["shallow-enough"]);
+    });
+  });
+
+  describe("searchSkills", () => {
+    async function writeSkill(dir: string, name: string, description: string) {
+      const skillPath = path.join(dir, name);
+      await fs.mkdir(skillPath, { recursive: true });
+      await fs.writeFile(
+        path.join(skillPath, "SKILL.md"),
+        `---\nname: ${name}\ndescription: ${description}\n---\n\nContent\n`
+      );
+    }
+
+    it("should list all skills sorted when query is omitted and apply limit", async () => {
+      await writeSkill(tempDir, "zeta", "Last skill");
+      await writeSkill(tempDir, "alpha", "First skill");
+      await writeSkill(tempDir, "beta", "Second skill");
+
+      skillLoader = new SkillLoader([tempDir]);
+      const all = await skillLoader.searchSkills();
+      expect(all.map((s) => s.name)).toEqual(["alpha", "beta", "zeta"]);
+
+      const limited = await skillLoader.searchSkills(undefined, 2);
+      expect(limited.map((s) => s.name)).toEqual(["alpha", "beta"]);
+    });
+
+    it("should rank exact and name matches ahead of description matches", async () => {
+      await writeSkill(
+        tempDir,
+        "general-helper",
+        "Helps with docker containers and deployment"
+      );
+      await writeSkill(tempDir, "docker", "Container packaging instructions");
+      await writeSkill(
+        tempDir,
+        "docker-compose",
+        "Compose file authoring guide"
+      );
+
+      skillLoader = new SkillLoader([tempDir]);
+      const results = await skillLoader.searchSkills("docker");
+      expect(results.map((s) => s.name)).toEqual([
+        "docker",
+        "docker-compose",
+        "general-helper",
+      ]);
+    });
+
+    it("should hot-reload newly added skills and tolerate malformed metadata", async () => {
+      await writeSkill(tempDir, "existing", "Original skill");
+      const brokenDir = path.join(tempDir, "broken-meta");
+      await fs.mkdir(brokenDir, { recursive: true });
+      await fs.writeFile(path.join(brokenDir, "SKILL.md"), "not frontmatter");
+
+      skillLoader = new SkillLoader([tempDir]);
+      const first = await skillLoader.searchSkills();
+      expect(first.map((s) => s.name)).toEqual(["broken-meta", "existing"]);
+
+      await writeSkill(tempDir, "added-later", "Freshly written skill");
+      const second = await skillLoader.searchSkills("freshly");
+      expect(second.map((s) => s.name)).toEqual(["added-later"]);
+    });
+  });
+
+  describe("readSkillFile", () => {
+    let skillDir: string;
+
+    beforeEach(async () => {
+      skillDir = path.join(tempDir, "docs-skill");
+      await fs.mkdir(path.join(skillDir, "templates"), { recursive: true });
+      await fs.writeFile(
+        path.join(skillDir, "SKILL.md"),
+        "---\nname: docs-skill\ndescription: Docs skill\n---\n\nMain body\n"
+      );
+      await fs.writeFile(path.join(skillDir, "reference.md"), "Reference text");
+      await fs.writeFile(
+        path.join(skillDir, "templates", "note.txt"),
+        "Template text"
+      );
+      skillLoader = new SkillLoader([tempDir]);
+    });
+
+    it("should read sibling and nested UTF-8 text files inside the skill directory", async () => {
+      const ref = await skillLoader.readSkillFile("docs-skill", "reference.md");
+      expect(ref.content).toBe("Reference text");
+      expect(ref.path).toBe("reference.md");
+
+      const nested = await skillLoader.readSkillFile(
+        "docs-skill",
+        "templates/note.txt"
+      );
+      expect(nested.content).toBe("Template text");
+    });
+
+    it("should reject empty, absolute, traversal, and missing paths", async () => {
+      await expect(skillLoader.readSkillFile("docs-skill", "")).rejects.toThrow(
+        "relative_path is required"
+      );
+      await expect(
+        skillLoader.readSkillFile("docs-skill", "/etc/passwd")
+      ).rejects.toThrow("Invalid relative_path");
+      await expect(
+        skillLoader.readSkillFile("docs-skill", "C:\\windows\\win.ini")
+      ).rejects.toThrow("Invalid relative_path");
+      await expect(
+        skillLoader.readSkillFile("docs-skill", "../outside.txt")
+      ).rejects.toThrow("Path traversal is not allowed");
+      await expect(
+        skillLoader.readSkillFile("docs-skill", "missing.md")
+      ).rejects.toThrow('File "missing.md" not found');
+      await expect(
+        skillLoader.readSkillFile("docs-skill", "templates")
+      ).rejects.toThrow("is not a regular file");
+    });
+
+    it("should reject binary and oversized files", async () => {
+      await fs.writeFile(
+        path.join(skillDir, "binary.bin"),
+        Buffer.from([0x00, 0x01, 0x02])
+      );
+      await expect(
+        skillLoader.readSkillFile("docs-skill", "binary.bin")
+      ).rejects.toThrow("appears to be binary");
+
+      await fs.writeFile(
+        path.join(skillDir, "huge.txt"),
+        "a".repeat(256 * 1024 + 1)
+      );
+      await expect(
+        skillLoader.readSkillFile("docs-skill", "huge.txt")
+      ).rejects.toThrow("exceeds maximum size");
+    });
+
+    it.skipIf(process.platform === "win32")(
+      "should reject symlinks escaping the skill directory but allow sibling symlinks from a linked skill source",
+      async () => {
+        const outside = path.join(tempDir, "outside.txt");
+        await fs.writeFile(outside, "top secret");
+        await fs.symlink(outside, path.join(skillDir, "escape.txt"));
+
+        await expect(
+          skillLoader.readSkillFile("docs-skill", "escape.txt")
+        ).rejects.toThrow("Access denied");
+
+        // Stowed file-level symlinks (real skill dir, symlinked SKILL.md + sibling)
+        const realSource = path.join(tempDir, "repo-skill");
+        await fs.mkdir(realSource, { recursive: true });
+        await fs.writeFile(
+          path.join(realSource, "SKILL.md"),
+          "---\nname: stowed-skill\ndescription: Stowed\n---\n\nBody\n"
+        );
+        await fs.writeFile(
+          path.join(realSource, "reference.md"),
+          "Stowed reference"
+        );
+        const stowedDir = path.join(tempDir, "stowed-skill");
+        await fs.mkdir(stowedDir, { recursive: true });
+        await fs.symlink(
+          path.join(realSource, "SKILL.md"),
+          path.join(stowedDir, "SKILL.md")
+        );
+        await fs.symlink(
+          path.join(realSource, "reference.md"),
+          path.join(stowedDir, "reference.md")
+        );
+
+        const stowedRef = await skillLoader.readSkillFile(
+          "stowed-skill",
+          "reference.md"
+        );
+        expect(stowedRef.content).toBe("Stowed reference");
+      }
+    );
+  });
 });
