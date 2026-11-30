@@ -704,7 +704,7 @@ This is the content that should not be loaded`
       await writeSkill(
         tempDir,
         "general-helper",
-        "Helps with docker containers and deployment"
+        "Helps with containerized deployment " + "x".repeat(260)
       );
       await writeSkill(tempDir, "docker", "Container packaging instructions");
       await writeSkill(
@@ -712,14 +712,30 @@ This is the content that should not be loaded`
         "docker-compose",
         "Compose file authoring guide"
       );
+      await writeSkill(
+        tempDir,
+        "my-docker-tool",
+        "Utilities for container images"
+      );
 
       skillLoader = new SkillLoader([tempDir]);
       const results = await skillLoader.searchSkills("docker");
       expect(results.map((s) => s.name)).toEqual([
         "docker",
         "docker-compose",
+        "my-docker-tool",
+      ]);
+
+      const partial = await skillLoader.searchSkills("dock tain");
+      expect(partial.map((s) => s.name)).toEqual([
+        "docker",
+        "my-docker-tool",
+        "docker-compose",
         "general-helper",
       ]);
+      const truncated = partial.find((s) => s.name === "general-helper");
+      expect(truncated?.description.endsWith("...")).toBe(true);
+      expect(truncated!.description.length).toBeLessThanOrEqual(240);
     });
 
     it("should hot-reload newly added skills and tolerate malformed metadata", async () => {
@@ -782,14 +798,30 @@ This is the content that should not be loaded`
         skillLoader.readSkillFile("docs-skill", "../outside.txt")
       ).rejects.toThrow("Path traversal is not allowed");
       await expect(
+        skillLoader.readSkillFile("docs-skill", ".")
+      ).rejects.toThrow("Path must stay inside skill");
+      await expect(
         skillLoader.readSkillFile("docs-skill", "missing.md")
       ).rejects.toThrow('File "missing.md" not found');
       await expect(
         skillLoader.readSkillFile("docs-skill", "templates")
       ).rejects.toThrow("is not a regular file");
+
+      const openSpy = vi
+        .spyOn(fs, "open")
+        .mockRejectedValueOnce(
+          Object.assign(new Error("EISDIR"), { code: "EISDIR" })
+        );
+      try {
+        await expect(
+          skillLoader.readSkillFile("docs-skill", "reference.md")
+        ).rejects.toThrow("is not a regular file");
+      } finally {
+        openSpy.mockRestore();
+      }
     });
 
-    it("should reject binary and oversized files", async () => {
+    it("should reject binary, invalid UTF-8, and oversized files", async () => {
       await fs.writeFile(
         path.join(skillDir, "binary.bin"),
         Buffer.from([0x00, 0x01, 0x02])
@@ -797,6 +829,14 @@ This is the content that should not be loaded`
       await expect(
         skillLoader.readSkillFile("docs-skill", "binary.bin")
       ).rejects.toThrow("appears to be binary");
+
+      await fs.writeFile(
+        path.join(skillDir, "bad-utf8.txt"),
+        Buffer.from([0xff, 0xfe])
+      );
+      await expect(
+        skillLoader.readSkillFile("docs-skill", "bad-utf8.txt")
+      ).rejects.toThrow("not valid UTF-8 text");
 
       await fs.writeFile(
         path.join(skillDir, "huge.txt"),

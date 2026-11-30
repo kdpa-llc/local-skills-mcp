@@ -1185,6 +1185,8 @@ describe("parseCliOptions and multi-root directory flags", () => {
     const parsed = parseCliOptions(
       [
         "--dir",
+        "~",
+        "--dir",
         "~/skills-a",
         "--dir=/opt/skills-b",
         "--no-default-dirs",
@@ -1200,6 +1202,7 @@ describe("parseCliOptions and multi-root directory flags", () => {
     expect(parsed.dirs).toEqual([
       path.join(tempDir, "env-a"),
       path.join(fakeHome, "env-b"),
+      fakeHome,
       path.join(fakeHome, "skills-a"),
       "/opt/skills-b",
     ]);
@@ -1278,6 +1281,31 @@ describe("parseCliOptions and multi-root directory flags", () => {
     });
 
     expect(homeResult).toEqual([explicitDir]);
+
+    // Deduplicates project dirs when default dirs already included them
+    const projectClaude = path.join(projectDir, ".claude", "skills");
+    fs.mkdirSync(projectClaude, { recursive: true });
+    const dedupResult = getAllSkillsDirectories({
+      noDefaultDirs: false,
+      noBuiltins: true,
+      projectDirs: true,
+      cwd: projectDir,
+      homedir: fakeHome,
+      env: {},
+    });
+    expect(dedupResult.filter((d) => d === projectClaude)).toHaveLength(1);
+
+    // Gracefully handles a non-existent cwd in safeRealpath
+    const missingCwd = path.join(tempDir, "missing-cwd");
+    const missingResult = getAllSkillsDirectories({
+      noDefaultDirs: true,
+      noBuiltins: true,
+      projectDirs: true,
+      cwd: missingCwd,
+      homedir: fakeHome,
+      env: {},
+    });
+    expect(missingResult).toContain(path.join(missingCwd, "skills"));
   });
 });
 
