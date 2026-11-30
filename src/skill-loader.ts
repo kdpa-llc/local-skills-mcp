@@ -1,47 +1,68 @@
 import fs from "fs/promises";
 import path from "path";
 import YAML from "yaml";
-import { Skill, SkillMetadata } from "./types.js";
+import {
+  Skill,
+  SkillLoaderOptions,
+  SkillMetadata,
+  SkillSearchResult,
+} from "./types.js";
+
+const DEFAULT_MAX_DEPTH = 8;
+const MAX_SKILL_FILE_BYTES = 256 * 1024;
+const MAX_SEARCH_DESCRIPTION_CHARS = 240;
+const DEFAULT_SEARCH_LIMIT = 50;
+const MAX_SEARCH_LIMIT = 200;
+
+function isWithinDirectory(rootDir: string, candidatePath: string): boolean {
+  const rel = path.relative(rootDir, candidatePath);
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function tokenize(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+function formatSearchDescription(description: string): string {
+  const singleLine = description.replace(/\s+/g, " ").trim();
+  if (singleLine.length <= MAX_SEARCH_DESCRIPTION_CHARS) {
+    return singleLine;
+  }
+  return `${singleLine.slice(0, MAX_SEARCH_DESCRIPTION_CHARS - 3)}...`;
+}
 
 /**
  * Manages skill discovery and loading across multiple directories.
  *
  * SkillLoader is responsible for:
- * - Discovering skills in configured directories
+ * - Discovering skills in configured directories (including symlinked skill directories)
+ * - Optional bounded recursive discovery for grouped skill directories
  * - Loading and parsing SKILL.md files with YAML frontmatter
- * - Managing the skill registry for fast lookups
+ * - Searching discovered skills and safely reading sibling skill files
  *
  * Skills are loaded fresh from disk on each request to support hot reload.
- *
- * @example
- * ```typescript
- * const loader = new SkillLoader([
- *   '/home/user/.claude/skills',
- *   '/home/user/project/skills'
- * ]);
- * const skills = await loader.discoverSkills();
- * const skill = await loader.loadSkill('code-reviewer');
- * ```
  */
 export class SkillLoader {
   private skillsPaths: string[];
+  private recursive: boolean;
+  private maxDepth: number;
+  private includeHiddenDirs: Set<string>;
   private skillRegistry = new Map<string, { path: string; source: string }>();
 
   /**
    * Creates a new SkillLoader instance.
    *
    * @param skillsPaths - Array of directory paths to search for skills
-   *
-   * @example
-   * ```typescript
-   * const loader = new SkillLoader([
-   *   '/home/user/.claude/skills',
-   *   '/home/user/project/skills'
-   * ]);
-   * ```
+   * @param options - Optional discovery settings (recursive scanning, depth limit, hidden dirs)
    */
-  constructor(skillsPaths: string[]) {
+  constructor(skillsPaths: string[], options: SkillLoaderOptions = {}) {
     this.skillsPaths = skillsPaths;
+    this.recursive = options.recursive ?? false;
+    this.maxDepth = options.maxDepth ?? DEFAULT_MAX_DEPTH;
+    this.includeHiddenDirs = new Set(options.includeHiddenDirs ?? []);
   }
 
   /**
@@ -128,56 +149,116 @@ export class SkillLoader {
       : `Available skills: ${listed}`;
   }
 
+  private async scanDirectory(
+    rootPath: string,
+    currentDir: string,
+    depth: number,
+    visited: Set<string>,
+    allSkills: Map<string, { path: string; source: string }>
+  ): Promise<void> {
+    let entries;
+    try {
+      entries = await fs.readdir(currentDir, { withFileTypes: true });
+    } catch (error) {
+      if (depth === 0 && (error as NodeJS.ErrnoException).code !== "ENOENT") {
+        console.error(`Error reading directory ${rootPath}:`, error);
+      }
+      return;
+    }
+
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+
+    for (const entry of entries) {
+      if (
+        this.recursive &&
+        entry.name.startsWith(".") &&
+        !this.includeHiddenDirs.has(entry.name)
+      ) {
+        continue;
+      }
+
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) {
+        continue;
+      }
+
+      const candidatePath = path.join(currentDir, entry.name);
+
+      if (entry.isSymbolicLink()) {
+        try {
+          const stats = await fs.stat(candidatePath);
+          if (!stats.isDirectory()) {
+            continue;
+          }
+        } catch {
+          // Skip broken or unreadable symlinks without failing discovery
+          continue;
+        }
+      }
+
+      let canonicalPath: string;
+      try {
+        canonicalPath = await fs.realpath(candidatePath);
+      } catch {
+        continue;
+      }
+
+      if (visited.has(canonicalPath)) {
+        continue;
+      }
+
+      const skillFilePath = path.join(candidatePath, "SKILL.md");
+      let hasSkillFile: boolean;
+      try {
+        const skillStat = await fs.stat(skillFilePath);
+        hasSkillFile = skillStat.isFile();
+      } catch {
+        hasSkillFile = false;
+      }
+
+      if (hasSkillFile) {
+        // Later directories override earlier ones for duplicate names
+        allSkills.set(entry.name, {
+          path: candidatePath,
+          source: rootPath,
+        });
+        continue;
+      }
+
+      if (this.recursive && depth < this.maxDepth) {
+        visited.add(canonicalPath);
+        await this.scanDirectory(
+          rootPath,
+          candidatePath,
+          depth + 1,
+          visited,
+          allSkills
+        );
+      }
+    }
+  }
+
   /**
    * Discover all available skills aggregated from all directories.
    *
-   * Scans all configured directories for subdirectories containing SKILL.md files.
-   * Later directories override earlier ones for duplicate skill names.
-   * The internal skill registry is rebuilt on each call.
+   * Scans all configured directories for subdirectories (including symlinks to
+   * directories) containing SKILL.md files. Later directories override earlier
+   * ones for duplicate skill names. The internal skill registry is rebuilt on
+   * each call.
    *
    * @returns Promise resolving to a sorted array of skill names
-   *
-   * @example
-   * ```typescript
-   * const skillNames = await loader.discoverSkills();
-   * console.log(skillNames);
-   * // Output: ['code-reviewer', 'test-generator', 'refactoring-expert']
-   * ```
    */
   async discoverSkills(): Promise<string[]> {
     this.skillRegistry.clear();
     const allSkills = new Map<string, { path: string; source: string }>();
 
-    // Iterate through all skill directories
     for (const skillsPath of this.skillsPaths) {
+      const visited = new Set<string>();
       try {
-        const entries = await fs.readdir(skillsPath, { withFileTypes: true });
-
-        for (const entry of entries) {
-          if (entry.isDirectory()) {
-            const skillPath = path.join(skillsPath, entry.name);
-            const skillFilePath = path.join(skillPath, "SKILL.md");
-
-            try {
-              await fs.access(skillFilePath);
-              // Later directories override earlier ones for duplicate names
-              allSkills.set(entry.name, {
-                path: skillPath,
-                source: skillsPath,
-              });
-            } catch {
-              // Skip directories without SKILL.md
-              continue;
-            }
-          }
-        }
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-          console.error(`Error reading directory ${skillsPath}:`, error);
-        }
-        // Continue with other directories even if one fails
-        continue;
+        visited.add(await fs.realpath(skillsPath));
+      } catch {
+        // Non-existent or unreadable root is handled in scanDirectory
       }
+      await this.scanDirectory(skillsPath, skillsPath, 0, visited, allSkills);
     }
 
     // Update registry
@@ -316,6 +397,209 @@ export class SkillLoader {
     skillName: string
   ): Promise<{ path: string; source: string }> {
     return this.resolveSkillInfo(skillName);
+  }
+
+  /**
+   * Search discovered skills fresh from disk.
+   *
+   * Without a query, returns a sorted list of all discovered skills (up to limit).
+   * With a query, ranks skills by token overlap across skill name and description,
+   * weighting name matches higher than description matches.
+   */
+  async searchSkills(
+    query?: string,
+    limit = DEFAULT_SEARCH_LIMIT
+  ): Promise<SkillSearchResult[]> {
+    const normalizedLimit = Math.max(
+      1,
+      Math.min(MAX_SEARCH_LIMIT, Math.floor(limit))
+    );
+    const skillNames = await this.discoverSkills();
+
+    const entries: SkillSearchResult[] = [];
+    for (const skillName of skillNames) {
+      const location = this.skillRegistry.get(skillName);
+      try {
+        const metadata = await this.getSkillMetadata(skillName);
+        entries.push({
+          name: skillName,
+          description: formatSearchDescription(metadata.description),
+          source: metadata.source,
+        });
+      } catch {
+        entries.push({
+          name: skillName,
+          description: "",
+          source: location?.source ?? "",
+        });
+      }
+    }
+
+    const trimmedQuery = query?.trim() ?? "";
+    if (trimmedQuery.length === 0) {
+      return entries.slice(0, normalizedLimit);
+    }
+
+    const queryLower = trimmedQuery.toLowerCase();
+    const queryTokens = tokenize(trimmedQuery);
+
+    const scored: Array<{ entry: SkillSearchResult; score: number }> = [];
+    for (const entry of entries) {
+      const nameLower = entry.name.toLowerCase();
+      const descLower = entry.description.toLowerCase();
+      const nameTokens = tokenize(entry.name);
+      const descTokens = tokenize(entry.description);
+
+      let score = 0;
+      if (nameLower === queryLower) {
+        score += 100;
+      } else if (nameLower.startsWith(queryLower)) {
+        score += 50;
+      } else if (nameLower.includes(queryLower)) {
+        score += 30;
+      }
+
+      if (descLower.includes(queryLower)) {
+        score += 15;
+      }
+
+      for (const token of queryTokens) {
+        if (nameTokens.includes(token)) {
+          score += 20;
+        } else if (nameLower.includes(token)) {
+          score += 10;
+        }
+
+        if (descTokens.includes(token)) {
+          score += 6;
+        } else if (descLower.includes(token)) {
+          score += 3;
+        }
+      }
+
+      if (score > 0) {
+        scored.push({ entry, score });
+      }
+    }
+
+    scored.sort(
+      (a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name)
+    );
+    return scored.slice(0, normalizedLimit).map((item) => item.entry);
+  }
+
+  /**
+   * Read a UTF-8 text file located inside a discovered skill's directory.
+   *
+   * Rejects absolute paths, path traversal, symlink escapes outside the skill
+   * directory, non-regular files, binary files, and files over 256 KiB.
+   */
+  async readSkillFile(
+    skillName: string,
+    relativePath: string
+  ): Promise<{ path: string; content: string; bytes: number }> {
+    if (typeof relativePath !== "string" || relativePath.trim().length === 0) {
+      throw new Error(
+        "relative_path is required and must be a non-empty string"
+      );
+    }
+
+    const trimmed = relativePath.trim();
+    if (
+      trimmed.includes("\0") ||
+      path.isAbsolute(trimmed) ||
+      trimmed.startsWith("/") ||
+      trimmed.startsWith("\\") ||
+      /^[A-Za-z]:/.test(trimmed)
+    ) {
+      throw new Error(
+        `Invalid relative_path "${trimmed}". Path must be relative to the skill directory.`
+      );
+    }
+
+    const normalizedPosix = trimmed.replace(/\\/g, "/");
+    if (normalizedPosix.split("/").some((segment) => segment === "..")) {
+      throw new Error(
+        `Invalid relative_path "${trimmed}". Path traversal is not allowed.`
+      );
+    }
+
+    const skillInfo = await this.resolveSkillInfo(skillName);
+    const skillDirResolved = path.resolve(skillInfo.path);
+    const candidatePath = path.resolve(skillDirResolved, trimmed);
+    if (!isWithinDirectory(skillDirResolved, candidatePath)) {
+      throw new Error(
+        `Invalid relative_path "${trimmed}". Path must stay inside skill "${skillName}".`
+      );
+    }
+
+    const skillRealRoot = await fs.realpath(skillInfo.path);
+    let skillFileRealDir = skillRealRoot;
+    try {
+      skillFileRealDir = path.dirname(
+        await fs.realpath(path.join(skillInfo.path, "SKILL.md"))
+      );
+    } catch {
+      // Keep skillRealRoot if SKILL.md cannot be resolved
+    }
+
+    let targetReal: string;
+    try {
+      targetReal = await fs.realpath(candidatePath);
+    } catch (error) {
+      throw new Error(`File "${trimmed}" not found in skill "${skillName}"`, {
+        cause: error,
+      });
+    }
+
+    const insideSkillRoot = isWithinDirectory(skillRealRoot, targetReal);
+    const insideSkillFileDir =
+      skillFileRealDir !== skillRealRoot &&
+      isWithinDirectory(skillFileRealDir, targetReal);
+    if (!insideSkillRoot && !insideSkillFileDir) {
+      throw new Error(
+        `Access denied: "${trimmed}" resolves outside skill "${skillName}"`
+      );
+    }
+
+    const fileStat = await fs.stat(targetReal);
+    if (!fileStat.isFile()) {
+      throw new Error(
+        `"${trimmed}" in skill "${skillName}" is not a regular file`
+      );
+    }
+    if (fileStat.size > MAX_SKILL_FILE_BYTES) {
+      throw new Error(
+        `File "${trimmed}" exceeds maximum size of ${MAX_SKILL_FILE_BYTES} bytes (${fileStat.size} bytes)`
+      );
+    }
+
+    const buffer = await fs.readFile(targetReal);
+    if (buffer.byteLength > MAX_SKILL_FILE_BYTES) {
+      throw new Error(
+        `File "${trimmed}" exceeds maximum size of ${MAX_SKILL_FILE_BYTES} bytes (${buffer.byteLength} bytes)`
+      );
+    }
+    if (buffer.includes(0)) {
+      throw new Error(
+        `File "${trimmed}" appears to be binary; only UTF-8 text files are supported`
+      );
+    }
+
+    let content: string;
+    try {
+      content = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    } catch (error) {
+      throw new Error(`File "${trimmed}" is not valid UTF-8 text`, {
+        cause: error,
+      });
+    }
+
+    return {
+      path: normalizedPosix,
+      content,
+      bytes: buffer.byteLength,
+    };
   }
 
   /**

@@ -66,7 +66,7 @@ Transform AI capabilities with structured, expert-level instructions for special
 - **🔥 Hot Reload** - Changes apply instantly without restart (new skills, edits, deletions)
 - **🎯 Multi-Source** - Auto-aggregates from built-in skills, `~/.claude/skills`, `./.claude/skills`, `./skills`, custom paths
 - **📦 Zero Config** - Works out-of-the-box with standard locations
-- **✨ Focused API** - Three tools: `get_skill` to load one, `validate_skill` to check a SKILL.md, `evaluate_skill` to measure how reliably it triggers
+- **✨ Focused API** - Five tools: `search_skills` to discover skills on demand, `get_skill` to load one, `get_skill_file` to read sibling files, `validate_skill` to check a SKILL.md, and `evaluate_skill` to measure how reliably it triggers
 
 ## 🚀 Quick Start
 
@@ -231,22 +231,40 @@ Auto-aggregates from multiple locations (later ones override earlier):
 4. `./skills` - Project-specific (visible)
 5. `$SKILLS_DIR` - Custom path (optional)
 
-**Custom Directory:**
+**Custom Directory & CLI Options:**
 
-Configure via environment variable in your MCP client config:
+Configure explicit roots, recursive scanning, and compact lazy discovery via CLI flags or environment variables:
+
+| CLI Flag                    | Environment Variable                               | Purpose                                                                                                                            |
+| --------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `--dir <path>` (repeatable) | `SKILLS_DIRS` (`:` on macOS/Linux, `;` on Windows) | Explicit ordered skill roots (low to high priority)                                                                                |
+| `--no-default-dirs`         | `LOCAL_SKILLS_NO_DEFAULTS=1`                       | Do not auto-add `~/.claude/skills`, `./.claude/skills`, or `./skills`                                                              |
+| `--no-builtins`             | `LOCAL_SKILLS_NO_BUILTINS=1`                       | Omit package built-in skills                                                                                                       |
+| `--project-dirs`            | `LOCAL_SKILLS_PROJECT_DIRS=1`                      | Append cwd project roots (`.claude/skills`, `.codex/skills`, `.agents/skills`, `skills`), skipped when `cwd` is the home directory |
+| `--recursive`               | `LOCAL_SKILLS_RECURSIVE=1`                         | Enable bounded recursive scan (depth 8) for grouped skill folders                                                                  |
+| `--compact`                 | `LOCAL_SKILLS_COMPACT=1`                           | Keep `get_skill`'s tool description short; pair with `search_skills`                                                               |
 
 ```json
 {
   "mcpServers": {
     "local-skills": {
       "command": "local-skills-mcp",
-      "env": {
-        "SKILLS_DIR": "/custom/path/to/skills"
-      }
+      "args": [
+        "--no-default-dirs",
+        "--project-dirs",
+        "--recursive",
+        "--compact",
+        "--dir",
+        "/path/to/shared-skills",
+        "--dir",
+        "/path/to/team-skills"
+      ]
     }
   }
 }
 ```
+
+Symlinked skill directories (such as dotfiles managed with GNU Stow) are discovered automatically with cycle detection and broken-symlink protection. Use `get_skill_file` to read UTF-8 reference files or templates from inside a discovered skill directory without exposing paths outside the skill folder.
 
 **Example Skill:**
 

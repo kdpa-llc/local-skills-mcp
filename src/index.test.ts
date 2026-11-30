@@ -8,6 +8,7 @@ import {
   LocalSkillsServer,
   optionalNumber,
   optionalString,
+  parseCliOptions,
   requireSkillName,
 } from "./index.js";
 import fs from "fs";
@@ -1162,5 +1163,204 @@ describe("get_skill name round-trip", () => {
 
     expect(result.content[0].text).toContain("# Skill: plain-skill");
     expect(result.content[0].text).not.toContain("**Title:**");
+    expect(result.content[0].text).toContain(`**Path:** ${matching}`);
+  });
+});
+
+describe("parseCliOptions and multi-root directory flags", () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "cli-flags-test-"))
+    );
+  });
+
+  afterEach(async () => {
+    await removeDir(tempDir);
+  });
+
+  it("should parse repeatable --dir flags, boolean flags, and env equivalents", () => {
+    const fakeHome = path.join(tempDir, "home");
+    const parsed = parseCliOptions(
+      [
+        "--dir",
+        "~/skills-a",
+        "--dir=/opt/skills-b",
+        "--no-default-dirs",
+        "--no-builtins",
+        "--project-dirs",
+        "--recursive",
+        "--compact",
+      ],
+      { SKILLS_DIRS: `${path.join(tempDir, "env-a")}${path.delimiter}~/env-b` },
+      fakeHome
+    );
+
+    expect(parsed.dirs).toEqual([
+      path.join(tempDir, "env-a"),
+      path.join(fakeHome, "env-b"),
+      path.join(fakeHome, "skills-a"),
+      "/opt/skills-b",
+    ]);
+    expect(parsed.noDefaultDirs).toBe(true);
+    expect(parsed.noBuiltins).toBe(true);
+    expect(parsed.projectDirs).toBe(true);
+    expect(parsed.recursive).toBe(true);
+    expect(parsed.compact).toBe(true);
+    expect(parsed.help).toBe(false);
+  });
+
+  it("should honor env var flags and reject invalid CLI flags", () => {
+    const parsed = parseCliOptions(
+      ["--help"],
+      {
+        LOCAL_SKILLS_NO_DEFAULTS: "1",
+        LOCAL_SKILLS_NO_BUILTINS: "true",
+        LOCAL_SKILLS_PROJECT_DIRS: "1",
+        LOCAL_SKILLS_RECURSIVE: "1",
+        LOCAL_SKILLS_COMPACT: "1",
+      },
+      tempDir
+    );
+    expect(parsed.noDefaultDirs).toBe(true);
+    expect(parsed.noBuiltins).toBe(true);
+    expect(parsed.projectDirs).toBe(true);
+    expect(parsed.recursive).toBe(true);
+    expect(parsed.compact).toBe(true);
+    expect(parsed.help).toBe(true);
+
+    expect(() => parseCliOptions(["--dir"], {}, tempDir)).toThrow(
+      "Missing value for --dir"
+    );
+    expect(() => parseCliOptions(["--dir="], {}, tempDir)).toThrow(
+      "Missing value for --dir"
+    );
+    expect(() => parseCliOptions(["--unknown"], {}, tempDir)).toThrow(
+      "Unknown option: --unknown"
+    );
+  });
+
+  it("should exclude default dirs and builtins when requested and append project dirs unless cwd is homedir", () => {
+    const fakeHome = path.join(tempDir, "home");
+    const projectDir = path.join(tempDir, "project");
+    const explicitDir = path.join(tempDir, "explicit");
+    fs.mkdirSync(path.join(fakeHome, ".claude", "skills"), { recursive: true });
+    fs.mkdirSync(projectDir, { recursive: true });
+    fs.mkdirSync(explicitDir, { recursive: true });
+
+    const projectResult = getAllSkillsDirectories({
+      dirs: [explicitDir],
+      noDefaultDirs: true,
+      noBuiltins: true,
+      projectDirs: true,
+      cwd: projectDir,
+      homedir: fakeHome,
+      env: {},
+    });
+
+    expect(projectResult).toEqual([
+      explicitDir,
+      path.join(projectDir, ".claude", "skills"),
+      path.join(projectDir, ".codex", "skills"),
+      path.join(projectDir, ".agents", "skills"),
+      path.join(projectDir, "skills"),
+    ]);
+
+    const homeResult = getAllSkillsDirectories({
+      dirs: [explicitDir],
+      noDefaultDirs: true,
+      noBuiltins: true,
+      projectDirs: true,
+      cwd: fakeHome,
+      homedir: fakeHome,
+      env: {},
+    });
+
+    expect(homeResult).toEqual([explicitDir]);
+  });
+});
+
+describe("compact mode, search_skills, and get_skill_file tools", () => {
+  let tempDir: string;
+  let skillsDir: string;
+  let server: LocalSkillsServer | null = null;
+
+  beforeEach(() => {
+    tempDir = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "compact-tools-test-"))
+    );
+    skillsDir = path.join(tempDir, "skills");
+    const skillA = path.join(skillsDir, "design-review");
+    fs.mkdirSync(skillA, { recursive: true });
+    fs.writeFileSync(
+      path.join(skillA, "SKILL.md"),
+      "---\nname: design-review\ndescription: Audits UI contrast and typography\n---\n\nReview steps\n"
+    );
+    fs.writeFileSync(path.join(skillA, "reference.md"), "Contrast >= 4.5:1");
+  });
+
+  afterEach(async () => {
+    if (server) {
+      await server.close();
+      server = null;
+    }
+    await removeDir(tempDir);
+  });
+
+  it("should keep get_skill description short in compact mode and serve search_skills and get_skill_file", async () => {
+    server = new LocalSkillsServer([skillsDir], { compact: true });
+    const mockServer = (server as any).server;
+    const listToolsHandler = mockServer.handlers.get(ListToolsRequestSchema);
+    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+
+    const listed = await listToolsHandler();
+    const getSkillTool = listed.tools.find((t: any) => t.name === "get_skill");
+    expect(getSkillTool.description).not.toContain("Available skills:");
+    expect(getSkillTool.description).not.toContain("design-review");
+    expect(listed.tools.some((t: any) => t.name === "search_skills")).toBe(
+      true
+    );
+    expect(listed.tools.some((t: any) => t.name === "get_skill_file")).toBe(
+      true
+    );
+
+    const searchAll = await callToolHandler({
+      params: { name: "search_skills", arguments: {} },
+    });
+    expect(searchAll.content[0].text).toContain("design-review");
+
+    const searchMiss = await callToolHandler({
+      params: { name: "search_skills", arguments: { query: "nonexistent" } },
+    });
+    expect(searchMiss.content[0].text).toContain(
+      'No skills matched "nonexistent"'
+    );
+
+    const badLimit = await callToolHandler({
+      params: { name: "search_skills", arguments: { limit: 0 } },
+    });
+    expect(badLimit.content[0].text).toContain(
+      "Error: limit must be at least 1"
+    );
+
+    const fileResult = await callToolHandler({
+      params: {
+        name: "get_skill_file",
+        arguments: {
+          skill_name: "design-review",
+          relative_path: "reference.md",
+        },
+      },
+    });
+    expect(fileResult.content[0].text).toBe("Contrast >= 4.5:1");
+
+    const missingPath = await callToolHandler({
+      params: {
+        name: "get_skill_file",
+        arguments: { skill_name: "design-review" },
+      },
+    });
+    expect(missingPath.content[0].text).toContain("relative_path is required");
   });
 });

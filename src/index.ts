@@ -14,6 +14,7 @@ import { fileURLToPath } from "url";
 import { SkillLoader } from "./skill-loader.js";
 import { validateSkillFile } from "./skill-validator.js";
 import { evaluateSkill } from "./eval-runner.js";
+import { LocalSkillsServerOptions } from "./types.js";
 
 // Get version from package.json (single source of truth)
 const __filename = fileURLToPath(import.meta.url);
@@ -26,66 +27,208 @@ const packageJson = JSON.parse(
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
 const VERSION = packageJson.version;
 
+export interface ResolvedCliOptions {
+  dirs: string[];
+  noDefaultDirs: boolean;
+  noBuiltins: boolean;
+  projectDirs: boolean;
+  recursive: boolean;
+  compact: boolean;
+  help: boolean;
+}
+
+export interface SkillsDirectoryOptions extends Partial<ResolvedCliOptions> {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  homedir?: string;
+}
+
+const PROJECT_SKILL_SUBDIRS = [
+  path.join(".claude", "skills"),
+  path.join(".codex", "skills"),
+  path.join(".agents", "skills"),
+  "skills",
+];
+
+function isTruthyEnv(value: string | undefined): boolean {
+  if (!value) {
+    return false;
+  }
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true";
+}
+
+function expandHomeDir(inputPath: string, home: string): string {
+  if (inputPath === "~") {
+    return home;
+  }
+  if (inputPath.startsWith("~/") || inputPath.startsWith("~\\")) {
+    return path.join(home, inputPath.slice(2));
+  }
+  return inputPath;
+}
+
+function safeRealpath(targetPath: string): string {
+  try {
+    return fs.realpathSync(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
+}
+
 /**
- * Get all skills directories to aggregate from.
- *
- * Scans for skill directories in the following order (lowest to highest priority):
- * 1. `<package-root>/skills` - Package built-in skills (self-documenting, always available)
- * 2. `~/.claude/skills` - Global Claude skills
- * 3. `{cwd}/.claude/skills` - Project-level Claude skills
- * 4. `{cwd}/skills` - Default project skills directory
- * 5. `$SKILLS_DIR` - Custom directory from environment variable
- *
- * For duplicate skill names, later directories take precedence. This allows
- * users to override built-in skills with their own versions.
- *
- * @returns Array of directory paths that exist on the filesystem
- *
- * @example
- * ```typescript
- * const dirs = getAllSkillsDirectories();
- * console.log(dirs);
- * // ['/usr/lib/node_modules/local-skills-mcp/skills', '/home/user/.claude/skills', '/home/user/project/skills']
- * ```
- *
- * @example
- * ```typescript
- * // With SKILLS_DIR environment variable
- * process.env.SKILLS_DIR = '/custom/skills';
- * const dirs = getAllSkillsDirectories();
- * // Returns: [...standard paths..., '/custom/skills']
- * ```
+ * Parse CLI flags and environment variable equivalents for local-skills-mcp.
  */
-export function getAllSkillsDirectories(): string[] {
+export function parseCliOptions(
+  argv: string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = os.homedir()
+): ResolvedCliOptions {
+  const dirs: string[] = [];
+  if (env.SKILLS_DIRS) {
+    for (const rawDir of env.SKILLS_DIRS.split(path.delimiter)) {
+      const trimmed = rawDir.trim();
+      if (trimmed.length > 0) {
+        dirs.push(expandHomeDir(trimmed, home));
+      }
+    }
+  }
+
+  let noDefaultDirs = isTruthyEnv(env.LOCAL_SKILLS_NO_DEFAULTS);
+  let noBuiltins = isTruthyEnv(env.LOCAL_SKILLS_NO_BUILTINS);
+  let projectDirs = isTruthyEnv(env.LOCAL_SKILLS_PROJECT_DIRS);
+  let recursive = isTruthyEnv(env.LOCAL_SKILLS_RECURSIVE);
+  let compact = isTruthyEnv(env.LOCAL_SKILLS_COMPACT);
+  let help = false;
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--dir") {
+      const value = argv[i + 1]?.trim();
+      if (!value) {
+        throw new Error("Missing value for --dir");
+      }
+      dirs.push(expandHomeDir(value, home));
+      i++;
+    } else if (arg.startsWith("--dir=")) {
+      const value = arg.slice("--dir=".length).trim();
+      if (!value) {
+        throw new Error("Missing value for --dir");
+      }
+      dirs.push(expandHomeDir(value, home));
+    } else if (arg === "--no-default-dirs") {
+      noDefaultDirs = true;
+    } else if (arg === "--no-builtins") {
+      noBuiltins = true;
+    } else if (arg === "--project-dirs") {
+      projectDirs = true;
+    } else if (arg === "--recursive") {
+      recursive = true;
+    } else if (arg === "--compact") {
+      compact = true;
+    } else if (arg === "--help" || arg === "-h") {
+      help = true;
+    } else {
+      throw new Error(`Unknown option: ${arg}`);
+    }
+  }
+
+  return {
+    dirs,
+    noDefaultDirs,
+    noBuiltins,
+    projectDirs,
+    recursive,
+    compact,
+    help,
+  };
+}
+
+const CLI_USAGE = `Usage: local-skills-mcp [options]
+
+Options:
+  --dir <path>        Add an explicit skills directory (repeatable; env: SKILLS_DIRS)
+  --no-default-dirs   Do not auto-add ~/.claude/skills, ./.claude/skills, or ./skills
+                      (env: LOCAL_SKILLS_NO_DEFAULTS=1)
+  --no-builtins       Do not include package built-in skills
+                      (env: LOCAL_SKILLS_NO_BUILTINS=1)
+  --project-dirs      Append cwd project roots (.claude/skills, .codex/skills,
+                      .agents/skills, skills); skipped when cwd is the home directory
+                      (env: LOCAL_SKILLS_PROJECT_DIRS=1)
+  --recursive         Enable bounded recursive discovery (depth 8)
+                      (env: LOCAL_SKILLS_RECURSIVE=1)
+  --compact           Keep get_skill description short instead of listing every skill
+                      (env: LOCAL_SKILLS_COMPACT=1)
+  -h, --help          Show this help message`;
+
+/**
+ * Get all skills directories to aggregate from (ordered low to high priority).
+ */
+export function getAllSkillsDirectories(
+  options: SkillsDirectoryOptions = {}
+): string[] {
+  const env = options.env ?? process.env;
+  const cwd = options.cwd ?? process.cwd();
+  const home = options.homedir ?? os.homedir();
+  const envDefaults = parseCliOptions([], env, home);
+
+  const noBuiltins = options.noBuiltins ?? envDefaults.noBuiltins;
+  const noDefaultDirs = options.noDefaultDirs ?? envDefaults.noDefaultDirs;
+  const projectDirs = options.projectDirs ?? envDefaults.projectDirs;
+  const explicitDirs = options.dirs ?? envDefaults.dirs;
+
   const directories: string[] = [];
 
-  // Always include package built-in skills first (lowest priority, always available)
-  // This provides self-documenting capabilities out-of-the-box
-  const packageRoot = path.join(__dirname, "..");
-  const packageSkills = path.join(packageRoot, "skills");
-  if (fs.existsSync(packageSkills)) {
-    directories.push(packageSkills);
+  // 1. Package built-in skills (lowest priority)
+  if (!noBuiltins) {
+    const packageRoot = path.join(__dirname, "..");
+    const packageSkills = path.join(packageRoot, "skills");
+    if (fs.existsSync(packageSkills)) {
+      directories.push(packageSkills);
+    }
   }
 
-  // Include standard Claude locations if they exist
-  const homeClaudeSkills = path.join(os.homedir(), ".claude", "skills");
-  if (fs.existsSync(homeClaudeSkills)) {
-    directories.push(homeClaudeSkills);
+  // 2. Standard default locations (when enabled)
+  if (!noDefaultDirs) {
+    const homeClaudeSkills = path.join(home, ".claude", "skills");
+    if (fs.existsSync(homeClaudeSkills)) {
+      directories.push(homeClaudeSkills);
+    }
+
+    const projectClaudeSkills = path.join(cwd, ".claude", "skills");
+    if (fs.existsSync(projectClaudeSkills)) {
+      directories.push(projectClaudeSkills);
+    }
+
+    const defaultSkills = path.join(cwd, "skills");
+    if (fs.existsSync(defaultSkills)) {
+      directories.push(defaultSkills);
+    }
   }
 
-  const projectClaudeSkills = path.join(process.cwd(), ".claude", "skills");
-  if (fs.existsSync(projectClaudeSkills)) {
-    directories.push(projectClaudeSkills);
+  // 3. Explicit --dir / SKILLS_DIRS entries
+  for (const dir of explicitDirs) {
+    const expanded = expandHomeDir(dir, home);
+    directories.push(
+      path.isAbsolute(expanded) ? expanded : path.resolve(cwd, expanded)
+    );
   }
 
-  const defaultSkills = path.join(process.cwd(), "skills");
-  if (fs.existsSync(defaultSkills)) {
-    directories.push(defaultSkills);
+  // 4. Legacy single SKILLS_DIR environment variable
+  if (env.SKILLS_DIR) {
+    directories.push(expandHomeDir(env.SKILLS_DIR, home));
   }
 
-  // If SKILLS_DIR is set, add it (it takes precedence for duplicates)
-  if (process.env.SKILLS_DIR) {
-    directories.push(process.env.SKILLS_DIR);
+  // 5. Optional project roots relative to cwd (skipped when cwd === homedir)
+  if (projectDirs && safeRealpath(cwd) !== safeRealpath(home)) {
+    for (const subDir of PROJECT_SKILL_SUBDIRS) {
+      const candidate = path.join(cwd, subDir);
+      const existingIndex = directories.indexOf(candidate);
+      if (existingIndex !== -1) {
+        directories.splice(existingIndex, 1);
+      }
+      directories.push(candidate);
+    }
   }
 
   return directories;
@@ -192,6 +335,7 @@ export class LocalSkillsServer {
   private server: Server;
   private skillLoader: SkillLoader;
   private skillsDirs: string[];
+  private compact: boolean;
 
   /**
    * Creates a new LocalSkillsServer instance.
@@ -203,14 +347,12 @@ export class LocalSkillsServer {
    *   directories discovered at startup by {@link getAllSkillsDirectories}.
    *   Pass an explicit list to serve a fixed set — tests use this to stay
    *   independent of whatever the host machine has in `~/.claude/skills`.
-   *
-   * @example
-   * ```typescript
-   * const server = new LocalSkillsServer();                 // default locations
-   * const scoped = new LocalSkillsServer(['/tmp/fixtures']); // only these
-   * ```
+   * @param options - Optional server and discovery settings (recursive, compact).
    */
-  constructor(skillsDirs: string[] = SKILLS_DIRS) {
+  constructor(
+    skillsDirs: string[] = SKILLS_DIRS,
+    options: LocalSkillsServerOptions = {}
+  ) {
     this.server = new Server(
       {
         name: "local-skills-mcp",
@@ -225,7 +367,8 @@ export class LocalSkillsServer {
     );
 
     this.skillsDirs = skillsDirs;
-    this.skillLoader = new SkillLoader(skillsDirs);
+    this.compact = options.compact ?? false;
+    this.skillLoader = new SkillLoader(skillsDirs, options);
 
     this.setupHandlers();
     this.setupErrorHandling();
@@ -275,46 +418,55 @@ export class LocalSkillsServer {
   }
 
   private setupHandlers(): void {
-    // List available tools (dynamically generated to include current skill list)
+    // List available tools (dynamically generated unless compact mode is enabled)
     this.server.setRequestHandler(ListToolsRequestSchema, async () => {
-      // Discover skills to get current list
-      const skillNames = await this.skillLoader.discoverSkills();
+      let getSkillDescription: string;
 
-      // Build enhanced description for get_skill following Claude Skills best practices
-      // Pattern: [What it does]. [Value proposition]. Use when [trigger conditions].
-      let getSkillDescription =
-        "Loads specialized expert prompt instructions that transform your capabilities for specific tasks. " +
-        "Each skill provides comprehensive guidance, proven methodologies, and domain-specific best practices. " +
-        "Use when you need focused expertise, systematic approaches, or professional standards for any task that would benefit from specialized knowledge. " +
-        "Invoke with the skill name to receive detailed instructions that enhance your problem-solving approach with structured, expert-level guidance.";
-
-      // Package built-in skills ensure there are always skills available
-      if (skillNames.length > 0) {
-        // Fetch metadata for each skill to get descriptions
-        const skillsWithDescriptions: string[] = [];
-        for (const skillName of skillNames) {
-          try {
-            const metadata = await this.skillLoader.getSkillMetadata(skillName);
-            // Truncate description if too long (max 1024 chars)
-            let description = metadata.description;
-            if (description.length > 1024) {
-              description = description.substring(0, 1021) + "...";
-            }
-            skillsWithDescriptions.push(`- ${skillName}: ${description}`);
-          } catch {
-            // If metadata fails to load, just show the skill name
-            skillsWithDescriptions.push(`- ${skillName}`);
-          }
-        }
-        getSkillDescription += `\n\nAvailable skills:\n${skillsWithDescriptions.join("\n")}`;
+      if (this.compact) {
+        getSkillDescription =
+          "Loads full prompt instructions for a skill by exact name. " +
+          "Call search_skills first to find relevant skill names.";
       } else {
-        // Say so plainly rather than advertising expertise that is not there,
-        // and name the directories that were searched so the gap is fixable.
-        const searched =
-          this.skillsDirs.length > 0
-            ? this.skillsDirs.map((dir) => `- ${dir}`).join("\n")
-            : "- (none configured)";
-        getSkillDescription += `\n\nNo skills currently available. Check configured directories:\n${searched}`;
+        // Discover skills to get current list
+        const skillNames = await this.skillLoader.discoverSkills();
+
+        // Build enhanced description for get_skill following Claude Skills best practices
+        // Pattern: [What it does]. [Value proposition]. Use when [trigger conditions].
+        getSkillDescription =
+          "Loads specialized expert prompt instructions that transform your capabilities for specific tasks. " +
+          "Each skill provides comprehensive guidance, proven methodologies, and domain-specific best practices. " +
+          "Use when you need focused expertise, systematic approaches, or professional standards for any task that would benefit from specialized knowledge. " +
+          "Invoke with the skill name to receive detailed instructions that enhance your problem-solving approach with structured, expert-level guidance.";
+
+        // Package built-in skills ensure there are always skills available
+        if (skillNames.length > 0) {
+          // Fetch metadata for each skill to get descriptions
+          const skillsWithDescriptions: string[] = [];
+          for (const skillName of skillNames) {
+            try {
+              const metadata =
+                await this.skillLoader.getSkillMetadata(skillName);
+              // Truncate description if too long (max 1024 chars)
+              let description = metadata.description;
+              if (description.length > 1024) {
+                description = description.substring(0, 1021) + "...";
+              }
+              skillsWithDescriptions.push(`- ${skillName}: ${description}`);
+            } catch {
+              // If metadata fails to load, just show the skill name
+              skillsWithDescriptions.push(`- ${skillName}`);
+            }
+          }
+          getSkillDescription += `\n\nAvailable skills:\n${skillsWithDescriptions.join("\n")}`;
+        } else {
+          // Say so plainly rather than advertising expertise that is not there,
+          // and name the directories that were searched so the gap is fixable.
+          const searched =
+            this.skillsDirs.length > 0
+              ? this.skillsDirs.map((dir) => `- ${dir}`).join("\n")
+              : "- (none configured)";
+          getSkillDescription += `\n\nNo skills currently available. Check configured directories:\n${searched}`;
+        }
       }
 
       const tools: Tool[] = [
@@ -331,6 +483,48 @@ export class LocalSkillsServer {
               },
             },
             required: ["skill_name"],
+          },
+        },
+        {
+          name: "search_skills",
+          description:
+            "Searches available skills by keyword or lists all skills when query is omitted. " +
+            "Returns matching skill names and short descriptions.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              query: {
+                type: "string",
+                description:
+                  "Optional keyword query to rank matching skills by name and description",
+              },
+              limit: {
+                type: "number",
+                description:
+                  "Optional maximum number of skills to return (default 50, max 200)",
+              },
+            },
+          },
+        },
+        {
+          name: "get_skill_file",
+          description:
+            "Reads a UTF-8 text file (such as reference.md or a template) from inside a discovered skill directory. " +
+            "Rejects paths outside the skill folder.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              skill_name: {
+                type: "string",
+                description: "The skill directory name",
+              },
+              relative_path: {
+                type: "string",
+                description:
+                  'Relative path inside the skill directory (e.g., "reference.md", "templates/report.md")',
+              },
+            },
+            required: ["skill_name", "relative_path"],
           },
         },
         {
@@ -418,6 +612,10 @@ export class LocalSkillsServer {
         switch (request.params.name) {
           case "get_skill":
             return await this.handleGetSkill(request.params.arguments);
+          case "search_skills":
+            return await this.handleSearchSkills(request.params.arguments);
+          case "get_skill_file":
+            return await this.handleGetSkillFile(request.params.arguments);
           case "validate_skill":
             return await this.handleValidateSkill(request.params.arguments);
           case "evaluate_skill":
@@ -516,6 +714,7 @@ export class LocalSkillsServer {
       ...(skill.title !== skill.name ? [`**Title:** ${skill.title}`] : []),
       `**Description:** ${skill.description}`,
       `**Source:** ${skill.source}`,
+      `**Path:** ${skill.path}`,
       ``,
       `---`,
       ``,
@@ -527,6 +726,71 @@ export class LocalSkillsServer {
         {
           type: "text",
           text: output.join("\n"),
+        },
+      ],
+    };
+  }
+
+  private async handleSearchSkills(args: Record<string, unknown> | undefined) {
+    const query = optionalString(args?.query, "query");
+    const limit = optionalNumber(args?.limit, "limit");
+    if (limit !== undefined && limit < 1) {
+      throw new Error("limit must be at least 1");
+    }
+
+    const results = await this.skillLoader.searchSkills(query, limit);
+    const trimmedQuery = query?.trim() ?? "";
+
+    if (results.length === 0) {
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              trimmedQuery.length > 0
+                ? `No skills matched "${trimmedQuery}".`
+                : "No skills currently available.",
+          },
+        ],
+      };
+    }
+
+    const header =
+      trimmedQuery.length > 0
+        ? `Matching skills (${results.length}):`
+        : `Available skills (${results.length}):`;
+    const lines = results.map((item) =>
+      item.description
+        ? `- ${item.name}: ${item.description}`
+        : `- ${item.name}`
+    );
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: `${header}\n${lines.join("\n")}`,
+        },
+      ],
+    };
+  }
+
+  private async handleGetSkillFile(args: Record<string, unknown> | undefined) {
+    const skillName = requireSkillName(args?.skill_name);
+    const relativePath = optionalString(args?.relative_path, "relative_path");
+    if (!relativePath || relativePath.trim().length === 0) {
+      throw new Error(
+        "relative_path is required and must be a non-empty string"
+      );
+    }
+
+    const file = await this.skillLoader.readSkillFile(skillName, relativePath);
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: file.content,
         },
       ],
     };
@@ -594,7 +858,27 @@ if (
   import.meta.url === `file://${process.argv[1]}` ||
   (process.argv[1] && __filename === fs.realpathSync(process.argv[1]))
 ) {
-  const server = new LocalSkillsServer();
+  let cliOptions: ResolvedCliOptions;
+  try {
+    cliOptions = parseCliOptions(process.argv.slice(2), process.env);
+  } catch (error) {
+    console.error(
+      `Invalid arguments: ${error instanceof Error ? error.message : String(error)}`
+    );
+    console.error(CLI_USAGE);
+    process.exit(1);
+  }
+
+  if (cliOptions.help) {
+    console.log(CLI_USAGE);
+    process.exit(0);
+  }
+
+  const dirs = getAllSkillsDirectories(cliOptions);
+  const server = new LocalSkillsServer(dirs, {
+    recursive: cliOptions.recursive,
+    compact: cliOptions.compact,
+  });
   server.run().catch((error) => {
     console.error("Fatal error running server:", error);
     process.exit(1);
