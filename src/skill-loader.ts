@@ -562,24 +562,32 @@ export class SkillLoader {
       );
     }
 
-    const fileStat = await fs.stat(targetReal);
-    if (!fileStat.isFile()) {
+    const handle = await fs.open(targetReal, "r").catch((error) => {
       throw new Error(
-        `"${trimmed}" in skill "${skillName}" is not a regular file`
+        `"${trimmed}" in skill "${skillName}" is not a regular file`,
+        { cause: error }
       );
-    }
-    if (fileStat.size > MAX_SKILL_FILE_BYTES) {
-      throw new Error(
-        `File "${trimmed}" exceeds maximum size of ${MAX_SKILL_FILE_BYTES} bytes (${fileStat.size} bytes)`
-      );
+    });
+
+    let buffer: Buffer;
+    try {
+      const fileStat = await handle.stat();
+      if (!fileStat.isFile()) {
+        throw new Error(
+          `"${trimmed}" in skill "${skillName}" is not a regular file`
+        );
+      }
+      if (fileStat.size > MAX_SKILL_FILE_BYTES) {
+        throw new Error(
+          `File "${trimmed}" exceeds maximum size of ${MAX_SKILL_FILE_BYTES} bytes (${fileStat.size} bytes)`
+        );
+      }
+
+      buffer = await handle.readFile();
+    } finally {
+      await handle.close();
     }
 
-    const buffer = await fs.readFile(targetReal);
-    if (buffer.byteLength > MAX_SKILL_FILE_BYTES) {
-      throw new Error(
-        `File "${trimmed}" exceeds maximum size of ${MAX_SKILL_FILE_BYTES} bytes (${buffer.byteLength} bytes)`
-      );
-    }
     if (buffer.includes(0)) {
       throw new Error(
         `File "${trimmed}" appears to be binary; only UTF-8 text files are supported`
