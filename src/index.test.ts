@@ -1195,7 +1195,9 @@ describe("parseCliOptions and multi-root directory flags", () => {
         "--recursive",
         "--compact",
       ],
-      { SKILLS_DIRS: `${path.join(tempDir, "env-a")}${path.delimiter}~/env-b` },
+      {
+        SKILLS_DIRS: `${path.join(tempDir, "env-a")}${path.delimiter}${path.delimiter}~/env-b`,
+      },
       fakeHome
     );
 
@@ -1253,7 +1255,7 @@ describe("parseCliOptions and multi-root directory flags", () => {
     fs.mkdirSync(explicitDir, { recursive: true });
 
     const projectResult = getAllSkillsDirectories({
-      dirs: [explicitDir],
+      dirs: [explicitDir, "relative-skills"],
       noDefaultDirs: true,
       noBuiltins: true,
       projectDirs: true,
@@ -1264,6 +1266,7 @@ describe("parseCliOptions and multi-root directory flags", () => {
 
     expect(projectResult).toEqual([
       explicitDir,
+      path.join(projectDir, "relative-skills"),
       path.join(projectDir, ".claude", "skills"),
       path.join(projectDir, ".codex", "skills"),
       path.join(projectDir, ".agents", "skills"),
@@ -1356,7 +1359,23 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     const searchAll = await callToolHandler({
       params: { name: "search_skills", arguments: {} },
     });
+    expect(searchAll.content[0].text).toContain("Available skills (1):");
     expect(searchAll.content[0].text).toContain("design-review");
+
+    const searchMatch = await callToolHandler({
+      params: { name: "search_skills", arguments: { query: "contrast" } },
+    });
+    expect(searchMatch.content[0].text).toContain("Matching skills (1):");
+    expect(searchMatch.content[0].text).toContain("- design-review:");
+
+    // Skill with malformed frontmatter renders without a description suffix
+    const brokenSkill = path.join(skillsDir, "broken-skill");
+    fs.mkdirSync(brokenSkill, { recursive: true });
+    fs.writeFileSync(path.join(brokenSkill, "SKILL.md"), "malformed");
+    const searchWithBroken = await callToolHandler({
+      params: { name: "search_skills", arguments: {} },
+    });
+    expect(searchWithBroken.content[0].text).toContain("- broken-skill\n");
 
     const searchMiss = await callToolHandler({
       params: { name: "search_skills", arguments: { query: "nonexistent" } },
@@ -1364,6 +1383,22 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     expect(searchMiss.content[0].text).toContain(
       'No skills matched "nonexistent"'
     );
+
+    // Empty server returns the empty-catalog message when query is omitted
+    const emptyServer = new LocalSkillsServer([], { compact: true });
+    try {
+      const emptyCall = (emptyServer as any).server.handlers.get(
+        CallToolRequestSchema
+      );
+      const emptySearch = await emptyCall({
+        params: { name: "search_skills", arguments: {} },
+      });
+      expect(emptySearch.content[0].text).toBe(
+        "No skills currently available."
+      );
+    } finally {
+      await emptyServer.close();
+    }
 
     const badLimit = await callToolHandler({
       params: { name: "search_skills", arguments: { limit: 0 } },
