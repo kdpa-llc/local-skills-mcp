@@ -183,22 +183,17 @@ export class SkillLoader {
 
       const candidatePath = path.join(currentDir, entry.name);
 
-      if (entry.isSymbolicLink()) {
-        try {
+      let canonicalPath: string;
+      try {
+        if (entry.isSymbolicLink()) {
           const stats = await fs.stat(candidatePath);
           if (!stats.isDirectory()) {
             continue;
           }
-        } catch {
-          // Skip broken or unreadable symlinks without failing discovery
-          continue;
         }
-      }
-
-      let canonicalPath: string;
-      try {
         canonicalPath = await fs.realpath(candidatePath);
       } catch {
+        // Skip broken or unreadable entries without failing discovery
         continue;
       }
 
@@ -414,11 +409,13 @@ export class SkillLoader {
       1,
       Math.min(MAX_SEARCH_LIMIT, Math.floor(limit))
     );
-    const skillNames = await this.discoverSkills();
+    await this.discoverSkills();
 
     const entries: SkillSearchResult[] = [];
-    for (const skillName of skillNames) {
-      const location = this.skillRegistry.get(skillName);
+    const sortedRegistry = Array.from(this.skillRegistry.entries()).sort(
+      ([a], [b]) => a.localeCompare(b)
+    );
+    for (const [skillName, location] of sortedRegistry) {
       try {
         const metadata = await this.getSkillMetadata(skillName);
         entries.push({
@@ -430,7 +427,7 @@ export class SkillLoader {
         entries.push({
           name: skillName,
           description: "",
-          source: location?.source ?? "",
+          source: location.source,
         });
       }
     }
