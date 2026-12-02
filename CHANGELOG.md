@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## 1.1.0 (2026-12-02)
+
+- test: cover remaining search_skills, CLI path, and symlink discovery branches ([f2252c4](https://github.com/kdpa-llc/local-skills-mcp/commit/f2252c4))
+- fix: read skill files from an opened file handle and expand test coverage ([b7707a9](https://github.com/kdpa-llc/local-skills-mcp/commit/b7707a9))
+- feat: add multi-root CLI flags, symlink/recursive discovery, and lazy skill tools ([754a297](https://github.com/kdpa-llc/local-skills-mcp/commit/754a297))
+- chore(license): name KDPA LLC as the copyright holder (#118) ([6f8c912](https://github.com/kdpa-llc/local-skills-mcp/commit/6f8c912)), closes [#118](https://github.com/kdpa-llc/local-skills-mcp/issues/118)
+
 ## <small>1.0.9 (2026-11-03)</small>
 
 - fix(deps): patch unbundled brace expansion and Actions Undici (#116) ([36e1d4a](https://github.com/kdpa-llc/local-skills-mcp/commit/36e1d4a)), closes [#116](https://github.com/kdpa-llc/local-skills-mcp/issues/116)
