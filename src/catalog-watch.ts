@@ -1,10 +1,7 @@
 import { DEFAULT_LIMIT } from "./pagination.js";
 import type { SkillLoader } from "./skill-loader.js";
-import {
-  descriptionLine,
-  searchResult,
-  type SkillSummary,
-} from "./skill-search.js";
+import { DEFAULT_MENU_CHARS, skillMenu } from "./skill-menu.js";
+import { searchResult, type SkillSummary } from "./skill-search.js";
 
 export const DEFAULT_WATCH_INTERVAL_MS = 5000;
 
@@ -48,7 +45,8 @@ function visiblePages(skills: SkillSummary[], includeMalformed: boolean) {
 export function watchCatalog(
   loader: Pick<SkillLoader, "listSkillSummaries">,
   interval: number,
-  notify: MenuNotifications
+  notify: MenuNotifications,
+  menuChars = DEFAULT_MENU_CHARS
 ): () => void {
   const previous: Partial<Record<keyof MenuNotifications, string>> = {};
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -71,8 +69,7 @@ export function watchCatalog(
   async function poll() {
     try {
       const skills = await loader.listSkillSummaries();
-      if (notify.tools)
-        await update("tools", JSON.stringify(skills.map(descriptionLine)));
+      if (notify.tools) await update("tools", skillMenu(skills, menuChars));
       if (notify.prompts) await update("prompts", visiblePages(skills, false));
       if (notify.resources)
         await update("resources", visiblePages(skills, true));

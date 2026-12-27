@@ -26,6 +26,7 @@ import { validateSkillFile } from "./skill-validator.js";
 import { evaluateSkill } from "./eval-runner.js";
 import type { LocalSkillsServerOptions } from "./types.js";
 import { describeTools } from "./tool-definitions.js";
+import { menuSize, skillMenu } from "./skill-menu.js";
 import { watchCatalog, watchInterval } from "./catalog-watch.js";
 import { registerSkillResources, resourceLinks } from "./skill-resources.js";
 import { registerSkillPrompts } from "./skill-prompts.js";
@@ -59,6 +60,13 @@ export type {
   SkillSearchPage,
   SkillSearchResult,
 } from "./types.js";
+
+/** Clients can show this to the model before it has seen any tool. */
+const INSTRUCTIONS =
+  "Skills are folders of instructions for specific kinds of work, such as a release process or a document format. " +
+  "Before starting a task that a skill could cover, call search_skills with a few keywords from the task. " +
+  "Load the best match with get_skill and follow it. " +
+  "When the instructions mention another file in the skill, read it with get_skill_file.";
 
 /**
  * Read an optional string tool argument, rejecting wrong-typed values.
@@ -129,6 +137,7 @@ export class LocalSkillsServer {
   private skillLoader: SkillLoader;
   private skillsDirs: string[];
   private compact: boolean;
+  private menuChars: number;
   private noEval: boolean;
   private resources: boolean;
   private stopWatching?: () => void;
@@ -156,6 +165,7 @@ export class LocalSkillsServer {
         isTruthyEnv(process.env.LOCAL_SKILLS_WATCH));
     const interval = watchInterval(options.watchIntervalMs);
     this.compact = options.compact ?? false;
+    this.menuChars = menuSize(options.menuChars);
     const watchTools = watch && !this.compact;
     const watchPrompts = watch && prompts;
     const watchResources = watch && this.resources;
@@ -165,6 +175,7 @@ export class LocalSkillsServer {
         version: VERSION,
       },
       {
+        instructions: INSTRUCTIONS,
         capabilities: {
           tools: watchTools ? { listChanged: true } : {},
           ...(this.resources
@@ -192,17 +203,22 @@ export class LocalSkillsServer {
     if (this.resources) registerSkillResources(this.server, this.skillLoader);
     if (watchTools || watchPrompts || watchResources) {
       this.server.oninitialized = () => {
-        this.stopWatching ??= watchCatalog(this.skillLoader, interval, {
-          tools: watchTools
-            ? () => this.server.sendToolListChanged()
-            : undefined,
-          resources: watchResources
-            ? () => this.server.sendResourceListChanged()
-            : undefined,
-          prompts: watchPrompts
-            ? () => this.server.sendPromptListChanged()
-            : undefined,
-        });
+        this.stopWatching ??= watchCatalog(
+          this.skillLoader,
+          interval,
+          {
+            tools: watchTools
+              ? () => this.server.sendToolListChanged()
+              : undefined,
+            resources: watchResources
+              ? () => this.server.sendResourceListChanged()
+              : undefined,
+            prompts: watchPrompts
+              ? () => this.server.sendPromptListChanged()
+              : undefined,
+          },
+          this.menuChars
+        );
       };
     }
     this.server.onclose = () => this.release();
@@ -269,12 +285,14 @@ export class LocalSkillsServer {
           "Loads full prompt instructions for a skill by exact name. " +
           "Call search_skills first to find relevant skill names.";
       } else {
-        const descriptions = await this.skillLoader.listSkillDescriptions();
+        const skills = await this.skillLoader.listSkillSummaries();
+        // Some clients cut long descriptions, so keep the advice above the list.
         getSkillDescription =
-          "Load the full instructions for a skill using its exact directory name.";
+          "Load the full instructions for a skill using its exact directory name. " +
+          "Call search_skills to find a skill by keyword.";
 
-        if (descriptions.length > 0) {
-          getSkillDescription += `\n\nAvailable skills:\n${descriptions.join("\n")}`;
+        if (skills.length > 0) {
+          getSkillDescription += `\n\n${skillMenu(skills, this.menuChars)}`;
         } else {
           // Say so plainly rather than advertising expertise that is not there,
           // and name the directories that were searched so the gap is fixable.

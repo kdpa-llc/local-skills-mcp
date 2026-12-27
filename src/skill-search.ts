@@ -17,8 +17,13 @@ export interface SkillSummary extends SkillSearchResult {
 }
 
 /** The exact line a non-compact get_skill tool advertises. */
-export function descriptionLine({ name, description }: SkillSummary): string {
-  return description ? `- ${name}: ${excerpt(description, 1024)}` : `- ${name}`;
+export function descriptionLine(
+  { name, description }: SkillSummary,
+  limit = 1024
+): string {
+  return description
+    ? `- ${name}: ${excerpt(description, limit)}`
+    : `- ${name}`;
 }
 
 export type SkillMatchMode = "any" | "all" | "phrase";

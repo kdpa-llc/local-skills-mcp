@@ -119,8 +119,9 @@ checkout. Set the command to `node` and add the absolute path to `dist/bin.js`
 as the first argument. Relative skill paths use the server's working directory.
 If the client cannot find a command, use its absolute path.
 
-`--compact` keeps the full catalog out of tool descriptions. Discover skills
-through `search_skills`. `--no-eval` disables the optional external evaluator.
+By default the tool description lists the skills and shortens the text of a
+large catalog. `--compact` leaves the list out. In both cases, use
+`search_skills` to find a skill by keyword. `--no-eval` disables the optional external evaluator.
 Local search, reading and validation work without a provider.
 
 With `--prompts` or `LOCAL_SKILLS_PROMPTS=1` a user can choose a skill from

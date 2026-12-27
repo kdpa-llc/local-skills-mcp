@@ -53,7 +53,7 @@ name. The server communicates over standard input and output.
 ## ✨ Features
 
 - Search directory names, titles and complete descriptions, including Unicode keywords.
-- Browse results in pages. Use `--compact` to keep the catalog out of the initial tool list.
+- Browse results in pages. A large catalog is shortened to fit the tool list, and `--compact` leaves it out.
 - Inspect skills from your terminal and read large UTF-8 references in pages.
 - Use `--prompts` for a prompt menu or `--resources` to attach Markdown and reference files.
 - Combine personal, team and project skills. Follow symlinked skills and optionally scan groups.
@@ -254,6 +254,7 @@ skills, discovery errors or an empty catalog. Warnings are advisory.
 | `--watch-interval <ms>`   |                               | Enable watching and set the delay between scans (minimum 250 ms).                                     |
 | `--prompts`               | `LOCAL_SKILLS_PROMPTS=1`      | Offer skills through the MCP prompt menu.                                                             |
 | `--compact`               | `LOCAL_SKILLS_COMPACT=1`      | Let the client request the catalog through `search_skills`.                                           |
+| `--menu-chars <n>`        |                               | Set the size limit for the skill list in the tool description (default 16000, minimum 1000).          |
 | `--no-eval`               | `LOCAL_SKILLS_NO_EVAL=1`      | Hide the evaluator and reject direct calls to it.                                                     |
 
 ### Example for a team

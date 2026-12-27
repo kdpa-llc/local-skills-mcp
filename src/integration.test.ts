@@ -139,6 +139,35 @@ This skill's directory name is not its frontmatter name.`
       expect(response.tools).toBeDefined();
     });
 
+    it("tells the client when to search, and lists skills within the size limit", async () => {
+      const small = new LocalSkillsServer([skillsDir], { menuChars: 1000 });
+      for (let i = 0; i < 40; i++) {
+        const dir = path.join(skillsDir, `extra-${i}`);
+        fs.mkdirSync(dir);
+        fs.writeFileSync(
+          path.join(dir, "SKILL.md"),
+          `---\nname: extra-${i}\ndescription: ${"Long text. ".repeat(40)}\n---\nBody`
+        );
+      }
+      await (small as any).server.connect(serverTransport);
+      await client.connect(clientTransport);
+      try {
+        expect(client.getInstructions()).toContain("call search_skills");
+        const { tools } = await client.listTools();
+        const { description } = tools.find(({ name }) => name === "get_skill")!;
+        // The advice comes first, where a client that cuts the text keeps it.
+        expect(description!.indexOf("search_skills")).toBeLessThan(200);
+        expect(description).toContain("- extra-39");
+        expect(description).not.toContain("Long text.");
+        expect(description!.length).toBeLessThan(1300);
+      } finally {
+        await small.close();
+      }
+      expect(
+        () => new LocalSkillsServer([skillsDir], { menuChars: 10 })
+      ).toThrow("--menu-chars");
+    });
+
     it("should support full MCP protocol lifecycle", async () => {
       await (server as any).server.connect(serverTransport);
       await client.connect(clientTransport);

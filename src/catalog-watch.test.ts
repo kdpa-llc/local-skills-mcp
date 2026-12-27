@@ -53,6 +53,21 @@ describe("catalog notifications", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("compares the shortened tool menu that a large catalog shows", async () => {
+    const entries = Array.from({ length: 20 }, () => skill("word ".repeat(40)));
+    const source = { listSkillSummaries: vi.fn(async () => entries) };
+    const tools = vi.fn(async () => {});
+    const stop = watchCatalog(source, 1000, { tools }, 1500);
+    await advance(0);
+    entries[0].description += "hidden ending";
+    await advance();
+    expect(tools).not.toHaveBeenCalled();
+    entries[0].description = "Visible " + entries[0].description;
+    await advance();
+    expect(tools).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it("handles page changes, a failed scan and a failed notification independently", async () => {
     const entries = Array.from({ length: 50 }, (_, i) => skill("desc " + i));
     const listSkillSummaries = vi.fn(async () => entries);

@@ -378,6 +378,7 @@ describe("isolated directories and argument checks", () => {
     expect(parseCliOptions([], { LOCAL_SKILLS_WATCH: "true" }).watch).toBe(
       true
     );
+    expect(parseCliOptions(["--menu-chars", "4000"], {}).menuChars).toBe(4000);
     expect(parseCliOptions(["--watch-interval=250"], {})).toMatchObject({
       watch: true,
       watchIntervalMs: 250,
@@ -388,6 +389,8 @@ describe("isolated directories and argument checks", () => {
   });
 
   it.each([
+    [["--menu-chars", "999"], "menu-chars"],
+    [["--menu-chars"], "Missing value for --menu-chars"],
     [["--watch-interval", "249"], "watch-interval"],
     [["--watch-interval=2147483648"], "watch-interval"],
     [["--match=any", "--list"], "--match requires --search"],

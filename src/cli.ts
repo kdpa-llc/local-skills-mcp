@@ -4,6 +4,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { matchMode, type SkillMatchMode } from "./skill-search.js";
 import { DEFAULT_WATCH_INTERVAL_MS, watchInterval } from "./catalog-watch.js";
+import { DEFAULT_MENU_CHARS, menuSize } from "./skill-menu.js";
 
 export interface ResolvedCliOptions {
   dirs: string[];
@@ -24,6 +25,7 @@ export interface ResolvedCliOptions {
   projectDirs: boolean;
   recursive: boolean;
   compact: boolean;
+  menuChars?: number;
   noEval: boolean;
   prompts: boolean;
   resources?: boolean;
@@ -74,6 +76,7 @@ const VALUE_FLAGS = new Set([
   "--only-dir",
   "--max-depth",
   "--watch-interval",
+  "--menu-chars",
   "--include-hidden",
 ]);
 
@@ -195,6 +198,8 @@ export function parseCliOptions(
           options.offset = n;
         } else if (flag === "--max-bytes") {
           options.maxBytes = n;
+        } else if (flag === "--menu-chars") {
+          options.menuChars = menuSize(n);
         } else if (flag === "--watch-interval") {
           options.watchIntervalMs = watchInterval(n);
           options.watch = true;
@@ -314,6 +319,7 @@ Directories (later roots take precedence):
 MCP server (default when no command is selected):
   --compact           Keep get_skill description short instead of listing every skill
                       (env: LOCAL_SKILLS_COMPACT=1)
+  --menu-chars <n>    Shorten descriptions in the get_skill list to fit (default ${DEFAULT_MENU_CHARS})
   --prompts           Offer skills in MCP prompt menus (env: LOCAL_SKILLS_PROMPTS=1)
   --resources         Offer skill documents and reference links (env: LOCAL_SKILLS_RESOURCES=1)
   --watch             Notify clients of menu changes (env: LOCAL_SKILLS_WATCH=1)

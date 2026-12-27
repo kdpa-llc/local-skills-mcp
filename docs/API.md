@@ -130,8 +130,16 @@ case, spaces, hyphens, underscores and simple typing mistakes. It never loads
 a suggested skill automatically. Retry with the exact directory name.
 
 In default mode, the tool description includes the current names and up to
-1024 characters of each description. With `--compact` the description is short
-and static. In that mode use `search_skills` for discovery.
+1024 characters of each description. If the list is longer than 16000
+characters, every description is cut to the same shorter length. If that is
+not enough, the list shows only names, and then only the names that fit with a
+count of the rest. Claude Code cuts a tool description at 16,384 characters,
+so a longer list would lose its last skills. Use `--menu-chars` to change the
+limit.
+
+With `--compact` the description is short and static. In that mode use
+`search_skills` for discovery. In both modes the server sends short
+instructions on connection that tell the client when to search.
 
 ### list_skill_files
 
@@ -416,7 +424,7 @@ console.log(skill.title, skill.content);
 | `getSkillMetadata(name)`                               | YAML `name`, `description` and `source`, without the body                                   |
 | `getSkillLocation(name)`                               | Discovered `path` and `source`, without parsing the file                                    |
 | `listSkillSummaries()`                                 | Sorted `SkillSummary[]` with directory name, title, full single-line description and source |
-| `listSkillDescriptions()`                              | Formatted lines for the full tool description                                               |
+| `listSkillDescriptions()`                              | One line per skill with up to 1024 characters of its description                            |
 | `searchSkills(query?, limit?, offset?, match?)`        | Array of `{ name, description, source }` results                                            |
 | `searchSkillsPage(query?, limit?, offset?, match?)`    | `{ results, total, offset, nextOffset? }`                                                   |
 | `listSkillFiles(name, relativePath?, limit?, offset?)` | A page of `SkillFileEntry` items                                                            |
@@ -465,8 +473,8 @@ await server.run();
 ```
 
 Omit the first argument to use the default directories. Pass `[]` for an empty
-catalog. Options include all loader settings plus `compact`, `prompts`, `resources`,
-`noEval`, `watch` and `watchIntervalMs`.
+catalog. Options include all loader settings plus `compact`, `menuChars`,
+`prompts`, `resources`, `noEval`, `watch` and `watchIntervalMs`.
 The server uses stdout for MCP and stderr for diagnostics. Call `await server.close()`
 to release the transport, any watch timer and the signal listener.
 

@@ -349,7 +349,9 @@ export class SkillLoader {
 
   /** Full catalog for non-compact tools/list, with one line per skill. */
   async listSkillDescriptions(): Promise<string[]> {
-    return (await this.listSkillSummaries()).map(descriptionLine);
+    return (await this.listSkillSummaries()).map((skill) =>
+      descriptionLine(skill)
+    );
   }
 
   /** Search by directory name, display title, or description. */

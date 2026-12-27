@@ -45,6 +45,7 @@ flowchart LR
 | [skill-discovery.ts](../src/skill-discovery.ts)               | Bounded filesystem work, group traversal, duplicate resolution and file revisions |
 | [skill-document.ts](../src/skill-document.ts)                 | YAML delimiters, metadata-only reads and prompt loading                           |
 | [skill-search.ts](../src/skill-search.ts)                     | Match modes, ranking and excerpts                                                 |
+| [skill-menu.ts](../src/skill-menu.ts)                         | Fits the skill list into the `get_skill` description                              |
 | [search-terms.ts](../src/search-terms.ts)                     | Query words, English endings and word matching                                    |
 | [pagination.ts](../src/pagination.ts)                         | Shared limits and continuation offsets                                            |
 | [skill-files.ts](../src/skill-files.ts)                       | Relative path handling, directory listings and bounded text reads                 |
@@ -64,7 +65,7 @@ sequenceDiagram
     alt Compact mode
         S-->>C: Static tool descriptions
     else Full mode
-        S->>L: listSkillDescriptions()
+        S->>L: listSkillSummaries()
         L->>D: Scan roots and read missing or changed headers
         L-->>S: Names and descriptions
         S-->>C: Tools with current catalog
