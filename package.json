@@ -104,19 +104,26 @@
     "@types/node": "^22.20.1",
     "@typescript-eslint/eslint-plugin": "^8.49.0",
     "@typescript-eslint/parser": "^8.49.0",
-    "@vitest/coverage-v8": "^4.1.11",
-    "@vitest/ui": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/ui": "^4.1.12",
     "conventional-changelog-conventionalcommits": "^7.0.2",
     "eslint": "^10.8.1",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.4",
     "husky": "^9.1.7",
     "lint-staged": "^17.3.0",
+    "npm": "file:tools/system-npm",
     "prettier": "^3.7.4",
     "semantic-release": "^25.0.2",
     "typedoc": "^0.28.15",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.49.0",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "npm": "$npm",
+    "typedoc": {
+      "minimatch": "^11.0.8"
+    }
   }
 }
