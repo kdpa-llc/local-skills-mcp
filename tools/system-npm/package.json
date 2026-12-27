@@ -1,0 +1,7 @@
+{
+  "name": "system-npm",
+  "version": "1.0.0",
+  "description": "Empty stand-in for the npm package, so release tooling runs the npm on PATH. See README.md.",
+  "private": true,
+  "license": "MIT"
+}
