@@ -29,13 +29,107 @@ extra: nope
 `);
 
     expect(result.valid).toBe(false);
-    expect(result.errors).toContain("Unexpected frontmatter key: extra");
     expect(result.errors).toContain(
       "Skill name must be kebab-case (lowercase letters, numbers, hyphens)"
     );
-    expect(result.errors).toContain(
-      "Skill description cannot contain angle brackets (< or >)"
+    expect(result.warnings).toContain(
+      "Not part of the Agent Skills format, so some clients ignore or reject it: extra"
     );
+    expect(result.warnings).toContain(
+      "Description contains angle brackets (< or >), which some clients reject."
+    );
+  });
+
+  it("accepts every field in the Agent Skills format", () => {
+    const result = validateSkillContent(
+      `---
+name: pdf-processing
+description: Extracts text from PDF files and fills in forms. Use when working with PDF documents.
+license: Apache-2.0
+compatibility: Requires Python 3.14 or later
+metadata:
+  author: example-org
+  version: 1.0
+allowed-tools: Bash(git:*) Read
+---
+
+Read the form first.`,
+      "pdf-processing"
+    );
+    expect(result).toEqual({ valid: true, errors: [], warnings: [] });
+  });
+
+  it("warns once about client-specific fields without failing the skill", () => {
+    const result = validateSkillContent(`---
+name: release
+description: Publishes a tagged release to the registry. Use when shipping a version.
+argument-hint: "[version]"
+disable-model-invocation: true
+---
+
+Tag the release.`);
+    expect(result.valid).toBe(true);
+    expect(result.warnings).toEqual([
+      "Not part of the Agent Skills format, so some clients ignore or reject it: argument-hint, disable-model-invocation",
+    ]);
+  });
+
+  it.each([
+    ["license: [MIT]", "license should be a string"],
+    [
+      `compatibility: ${"x".repeat(501)}`,
+      "compatibility should be a string of 1 to 500 characters",
+    ],
+    [
+      'compatibility: " "',
+      "compatibility should be a string of 1 to 500 characters",
+    ],
+    [
+      "compatibility: 24",
+      "compatibility should be a string of 1 to 500 characters",
+    ],
+    ["metadata: v1", "metadata should be a map of names to values"],
+    ["metadata: [v1]", "metadata should be a map of names to values"],
+    ["metadata:", "metadata should be a map of names to values"],
+  ])("warns about a malformed optional field (%s)", (field, warning) => {
+    const result = validateSkillContent(`---
+name: release
+description: Publishes a tagged release to the registry. Use when shipping a version.
+${field}
+---
+
+Tag the release.`);
+    expect(result).toEqual({ valid: true, errors: [], warnings: [warning] });
+  });
+
+  it.each([
+    "This skill should be used when the user asks for a changelog entry.",
+    "Writes changelog entries. Use this skill whenever a release is due.",
+    "Writes changelog entries. Use AFTER merging the release pull request.",
+    "Writes changelog entries for a release. Use for tagged versions only.",
+    'Writes changelog entries for a release. Trigger with "what changed".',
+    "Writes changelog entries. Activates when the user mentions a release.",
+  ])("recognizes other ways to say when a skill applies (%s)", (text) => {
+    const result = validateSkillContent(
+      `---\nname: changelog\ndescription: ${JSON.stringify(text)}\n---\n\nBody.`
+    );
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("points out a name that differs from the directory used as the key", () => {
+    const content = `---
+name: release-notes
+description: Turns changes into release notes. Use when preparing a release.
+---
+
+Body.`;
+    expect(validateSkillContent(content).warnings).toEqual([]);
+    expect(validateSkillContent(content, "notes")).toMatchObject({
+      valid: true,
+      warnings: [
+        'Name "release-notes" differs from its directory "notes". Tools use the directory name.',
+      ],
+    });
   });
 
   it("reports warnings for short or incomplete docs", () => {
@@ -78,18 +172,18 @@ Content here.`);
     );
   });
 
-  it("rejects description containing angle brackets", () => {
+  it("loads but flags a description containing angle brackets", () => {
     const result = validateSkillContent(`---
 name: angle-test
-description: This has <html> tags which are not allowed. Use when testing validation.
+description: This has <html> tags in its description. Use when testing validation.
 ---
 
 Content here.`);
 
-    expect(result.valid).toBe(false);
-    expect(result.errors).toContain(
-      "Skill description cannot contain angle brackets (< or >)"
-    );
+    expect(result.valid).toBe(true);
+    expect(result.warnings).toEqual([
+      "Description contains angle brackets (< or >), which some clients reject.",
+    ]);
   });
 
   it("rejects reserved skill names", () => {

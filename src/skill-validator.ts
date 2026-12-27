@@ -1,8 +1,23 @@
+import path from "node:path";
 import {
   parseSkillDocument,
   readSkillPrefix,
   type SkillDocument,
 } from "./skill-document.js";
+
+/** Fields in the Agent Skills format, https://agentskills.io/specification. */
+const STANDARD_FIELDS = new Set([
+  "name",
+  "description",
+  "license",
+  "compatibility",
+  "metadata",
+  "allowed-tools",
+]);
+
+/** Accept the usual ways to say when a skill applies, not only "Use when". */
+const TRIGGER_PHRASE =
+  /\b(?:used?|triggers?|triggered|activates?)\b[^.]{0,40}\b(?:when(?:ever)?|any ?time|before|after|if)\b|\buse (?:this |the )?(?:skill )?(?:for|to|on)\b|\btriggers? (?:with|on)\b/i;
 
 const RESERVED_NAMES = new Set([
   "get_skill",
@@ -19,7 +34,11 @@ export interface SkillValidationResult {
   warnings: string[];
 }
 
-export function validateSkillContent(content: string): SkillValidationResult {
+/** Pass the directory name to also compare it with the frontmatter name. */
+export function validateSkillContent(
+  content: string,
+  directory?: string
+): SkillValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
 
@@ -34,14 +53,8 @@ export function validateSkillContent(content: string): SkillValidationResult {
     };
   }
 
-  const allowedKeys = new Set(["name", "description"]);
-  for (const key of Object.keys(parsed.frontmatter)) {
-    if (!allowedKeys.has(key)) {
-      errors.push(`Unexpected frontmatter key: ${key}`);
-    }
-  }
-
-  const name = parsed.frontmatter.name;
+  const { name, description, license, compatibility, metadata } =
+    parsed.frontmatter;
   if (typeof name !== "string" || name.trim().length === 0) {
     errors.push('SKILL.md frontmatter must include non-empty "name" field');
   } else {
@@ -56,9 +69,13 @@ export function validateSkillContent(content: string): SkillValidationResult {
     if (RESERVED_NAMES.has(name)) {
       errors.push(`Skill name "${name}" is reserved`);
     }
+    if (directory !== undefined && name !== directory) {
+      warnings.push(
+        `Name "${name}" differs from its directory "${directory}". Tools use the directory name.`
+      );
+    }
   }
 
-  const description = parsed.frontmatter.description;
   if (typeof description !== "string" || description.trim().length === 0) {
     errors.push(
       'SKILL.md frontmatter must include non-empty "description" field'
@@ -68,7 +85,9 @@ export function validateSkillContent(content: string): SkillValidationResult {
       errors.push("Skill description must be 1024 characters or fewer");
     }
     if (/[<>]/.test(description)) {
-      errors.push("Skill description cannot contain angle brackets (< or >)");
+      warnings.push(
+        "Description contains angle brackets (< or >), which some clients reject."
+      );
     }
 
     if (description.length < 50) {
@@ -77,12 +96,36 @@ export function validateSkillContent(content: string): SkillValidationResult {
       );
     }
 
-    if (!/\buse when\b/i.test(description)) {
+    if (!TRIGGER_PHRASE.test(description)) {
       warnings.push(
         'Description should include a "Use when ..." trigger phrase.'
       );
     }
   }
+
+  // Optional fields never stop this server from loading a skill. Point out
+  // values and keys that other clients can ignore or refuse.
+  if (license !== undefined && typeof license !== "string")
+    warnings.push("license should be a string");
+  if (
+    compatibility !== undefined &&
+    (typeof compatibility !== "string" ||
+      !compatibility.trim() ||
+      compatibility.length > 500)
+  )
+    warnings.push("compatibility should be a string of 1 to 500 characters");
+  if (
+    metadata !== undefined &&
+    (!metadata || typeof metadata !== "object" || Array.isArray(metadata))
+  )
+    warnings.push("metadata should be a map of names to values");
+  const extra = Object.keys(parsed.frontmatter).filter(
+    (key) => !STANDARD_FIELDS.has(key)
+  );
+  if (extra.length)
+    warnings.push(
+      `Not part of the Agent Skills format, so some clients ignore or reject it: ${extra.join(", ")}`
+    );
 
   if (parsed.body.length === 0) {
     warnings.push("No content found after frontmatter.");
@@ -100,7 +143,10 @@ export async function validateSkillFile(
 ): Promise<SkillValidationResult> {
   try {
     const content = await readSkillPrefix(skillFilePath, "validation");
-    return validateSkillContent(content);
+    return validateSkillContent(
+      content,
+      path.basename(path.dirname(path.resolve(skillFilePath)))
+    );
   } catch (error) {
     const err = error as NodeJS.ErrnoException;
     if (err.code === "ENOENT") {
