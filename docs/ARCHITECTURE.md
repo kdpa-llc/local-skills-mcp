@@ -39,6 +39,8 @@ flowchart LR
 | [tool-definitions.ts](../src/tool-definitions.ts)             | MCP tool descriptions, annotations, input and output schemas                      |
 | [mcp-catalog.ts](../src/mcp-catalog.ts)                       | Shared metadata pages and menu cursors                                            |
 | [skill-resources.ts](../src/skill-resources.ts)               | Opt-in document picker, resource links and checked reads                          |
+| [native-skills.ts](../src/native-skills.ts)                   | Opt-in MCP Skills extension: listing, single entries and folders                  |
+| [skill-manifest.ts](../src/skill-manifest.ts)                 | File digests and the format rules of a native skill                               |
 | [skill-prompts.ts](../src/skill-prompts.ts)                   | Optional prompt menu, continuation cursors and user messages                      |
 | [cli.ts](../src/cli.ts)                                       | Flags, environment variables, home expansion and root precedence                  |
 | [skill-loader.ts](../src/skill-loader.ts)                     | Registry ownership, lookup, refresh and metadata reuse                            |
@@ -97,6 +99,20 @@ to suggest matching directory names without loading the documents. Flat scans
 skip unrelated names before probing for a manifest. Recursive scans filter
 after discovery so a group name cannot hide a matching child.
 
+With `--native-skills`, `skills/list` scans the catalog, sorts it by root
+priority and builds the entries of one page. Building an entry walks the whole
+skill folder with the same link checks as `list_skill_files`, skips a link that
+leads back to a folder above it, and hashes each file. A digest is kept with the
+file's revision, so a second listing only reads files that changed.
+`resources/read` then returns exact bytes, because the client compares them
+with the digest.
+
+`serveStdio` from the MCP SDK picks the protocol for each connection. A client of
+the 2026-07-28 protocol starts without a handshake and subscribes to list
+changes. Older clients initialize as before. If a client tries the new protocol
+and falls back, the server object is replaced, because a closed one cannot
+reopen.
+
 Clients may skip listing and call tools directly. The loader resolves a cold
 name through discovery. Validation and evaluation resolve locations without
 parsing first, so a malformed document can still receive useful diagnostics.
@@ -137,7 +153,7 @@ Each winning entry stores its location, a revision derived from device, inode,
 size, modification time and change time, and optionally a promise for parsed
 metadata. Reuse requires the same path, root and revision. A failed metadata
 read is retried on the next request. Prompt bodies and reference contents
-are never cached. Filesystems that preserve all revision fields across an edit
+are never cached. Native skills also keep their parsed header and digests. Filesystems that preserve all revision fields across an edit
 can produce a stale description. A direct load always reads the file afresh.
 
 | Operation                           | Work performed                                                                                                                                                            |
@@ -146,6 +162,7 @@ can produce a stale description. A direct load always reads the file afresh.
 | Default `tools/list`                | Scan and load missing or changed headers for all entries                                                                                                                  |
 | Unfiltered search, `resources/list` | Scan and load missing or changed headers to leave out skills only a person may start                                                                                      |
 | Prompt menu, `--list`               | Scan, sort and page the names before loading headers                                                                                                                      |
+| `skills/list`, `skills/get`         | Scan, walk the skills on the page and hash new or changed files                                                                                                           |
 | Keyword search                      | Scan and score complete metadata, then return short excerpts                                                                                                              |
 | Direct flat lookup                  | Probe exact names in priority order, starting with the last root. On a miss, scan everything and suggest close names, or load the headers and list what an agent may use. |
 | Direct recursive lookup             | Rescan so new groups and ancestor manifests take effect immediately                                                                                                       |

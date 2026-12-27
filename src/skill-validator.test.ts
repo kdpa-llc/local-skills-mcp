@@ -4,6 +4,9 @@ import fs from "fs/promises";
 import path from "path";
 import os from "os";
 
+const METADATA_WARNING =
+  "metadata should map names to text, with quotes around numbers";
+
 describe("validateSkillContent", () => {
   it("validates a well-formed skill", () => {
     const result = validateSkillContent(`---
@@ -49,7 +52,7 @@ license: Apache-2.0
 compatibility: Requires Python 3.14 or later
 metadata:
   author: example-org
-  version: 1.0
+  version: "1.0"
 allowed-tools: Bash(git:*) Read
 ---
 
@@ -57,6 +60,15 @@ Read the form first.`,
       "pdf-processing"
     );
     expect(result).toEqual({ valid: true, errors: [], warnings: [] });
+  });
+
+  it("counts characters like other clients do, not UTF-16 units", () => {
+    const check = (length: number) =>
+      validateSkillContent(
+        `---\nname: a\ndescription: ${"🌐".repeat(length)}\n---\nBody`
+      ).errors;
+    expect(check(1024)).toEqual([]);
+    expect(check(1025)).toHaveLength(1);
   });
 
   it("warns once about client-specific fields without failing the skill", () => {
@@ -88,9 +100,10 @@ Tag the release.`);
       "compatibility: 24",
       "compatibility should be a string of 1 to 500 characters",
     ],
-    ["metadata: v1", "metadata should be a map of names to values"],
-    ["metadata: [v1]", "metadata should be a map of names to values"],
-    ["metadata:", "metadata should be a map of names to values"],
+    ["metadata: v1", METADATA_WARNING],
+    ["metadata: [v1]", METADATA_WARNING],
+    ["metadata:", METADATA_WARNING],
+    ["metadata:\n  version: 1.0", METADATA_WARNING],
   ])("warns about a malformed optional field (%s)", (field, warning) => {
     const result = validateSkillContent(`---
 name: release

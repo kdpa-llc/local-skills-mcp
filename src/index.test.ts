@@ -1267,6 +1267,32 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     }
   );
 
+  it.each([
+    [{}, "", false],
+    [{ nativeSkills: true, resources: false }, "", true],
+    [{}, "1", true],
+    [{ nativeSkills: false }, "1", false],
+  ])(
+    "declares native skills only on request (%j, %j)",
+    (options, variable, active) => {
+      vi.stubEnv("LOCAL_SKILLS_NATIVE_SKILLS", variable);
+      try {
+        server = new LocalSkillsServer([skillsDir], options);
+        const { handlers, capabilities } = (server as any).server;
+        expect(handlers.has("skills/list")).toBe(active);
+        // Clients read the files of a native skill as resources.
+        expect(handlers.has("resources/read")).toBe(active);
+        expect(capabilities.capabilities.extensions).toEqual(
+          active
+            ? { "io.modelcontextprotocol/skills": { directoryRead: true } }
+            : undefined
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+
   it("enables prompt handlers for embedded servers via environment", async () => {
     vi.stubEnv("LOCAL_SKILLS_PROMPTS", "true");
     try {

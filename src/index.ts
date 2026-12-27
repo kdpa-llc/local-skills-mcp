@@ -29,6 +29,7 @@ import { menuSize, skillMenu } from "./skill-menu.js";
 import { watchCatalog, watchInterval } from "./catalog-watch.js";
 import { registerSkillResources, resourceLinks } from "./skill-resources.js";
 import { registerSkillPrompts } from "./skill-prompts.js";
+import { NATIVE_SKILLS, registerNativeSkills } from "./native-skills.js";
 
 export {
   SkillLoader,
@@ -141,6 +142,7 @@ export class LocalSkillsServer {
   private noEval: boolean;
   private prompts: boolean;
   private resources: boolean;
+  private nativeSkills: boolean;
   /** The menus whose changes the client hears about. */
   private watched: { tools: boolean; prompts: boolean; resources: boolean };
   private watchIntervalMs: number;
@@ -161,8 +163,13 @@ export class LocalSkillsServer {
   constructor(skillsDirs?: string[], options: LocalSkillsServerOptions = {}) {
     this.prompts =
       options.prompts ?? isTruthyEnv(process.env.LOCAL_SKILLS_PROMPTS);
+    this.nativeSkills =
+      options.nativeSkills ??
+      isTruthyEnv(process.env.LOCAL_SKILLS_NATIVE_SKILLS);
+    // Clients read native skills through resources.
     this.resources =
-      options.resources ?? isTruthyEnv(process.env.LOCAL_SKILLS_RESOURCES);
+      this.nativeSkills ||
+      (options.resources ?? isTruthyEnv(process.env.LOCAL_SKILLS_RESOURCES));
     const watch =
       options.watch ??
       (options.watchIntervalMs !== undefined ||
@@ -202,12 +209,15 @@ export class LocalSkillsServer {
             completions: {},
           }),
           ...(this.prompts && { prompts: menu(this.watched.prompts) }),
+          ...(this.nativeSkills && { extensions: NATIVE_SKILLS }),
         },
       }
     );
     this.setupHandlers(server);
     if (this.prompts) registerSkillPrompts(server, this.skillLoader);
-    if (this.resources) registerSkillResources(server, this.skillLoader);
+    if (this.resources)
+      registerSkillResources(server, this.skillLoader, this.nativeSkills);
+    if (this.nativeSkills) registerNativeSkills(server, this.skillLoader);
     server.oninitialized = () => this.startWatching();
     server.onclose = () => this.release();
     server.onerror = (error) => {
@@ -231,7 +241,10 @@ export class LocalSkillsServer {
           ? () => this.server.sendPromptListChanged()
           : undefined,
       },
-      this.menuChars
+      this.menuChars,
+      this.nativeSkills
+        ? () => this.skillLoader.listSkillLocations()
+        : undefined
     );
   }
 

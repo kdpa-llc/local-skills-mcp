@@ -372,6 +372,29 @@ export class SkillLoader {
     return { path, source };
   }
 
+  /**
+   * Where every skill is, without opening a file. Directories with a higher
+   * priority come first, and names are sorted within each directory.
+   *
+   * @internal
+   */
+  async listSkillLocations(): Promise<
+    (SkillLocation & { name: string; revision: string })[]
+  > {
+    const rank = (source: string) => this.skillsPaths.lastIndexOf(source);
+    return Array.from(await this.refresh())
+      .map(([name, { path, source, revision }]) => ({
+        name,
+        path,
+        source,
+        revision,
+      }))
+      .sort(
+        (a, b) =>
+          rank(b.source) - rank(a.source) || a.name.localeCompare(b.name)
+      );
+  }
+
   /** Sorted metadata without prompt bodies. Malformed entries have empty titles and descriptions. */
   async listSkillSummaries(): Promise<SkillSummary[]> {
     const registry = await this.refresh();

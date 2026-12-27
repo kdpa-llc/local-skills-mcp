@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { type BigIntStats, constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isSkillName } from "./skill-name.js";
@@ -66,7 +66,7 @@ export function normalizeSkillPath(input: string): string {
   return normalized;
 }
 
-async function skillRoots(dir: string) {
+export async function skillRoots(dir: string) {
   const root = await fs.realpath(dir);
   // A file-level stow can link SKILL.md and each of its siblings separately.
   const source = path.dirname(await fs.realpath(path.join(root, "SKILL.md")));
@@ -98,18 +98,20 @@ async function resolveInside(roots: Roots, relative: string, name: string) {
   return target;
 }
 
-/** List one directory only. Never follow an unchecked entry to obtain its size. */
-export async function listFiles(
-  dir: string,
-  name: string,
+interface FolderEntry {
+  path: string;
+  /** Resolved location, checked to stay inside the skill. */
+  target: string;
+  type: SkillFileEntry["type"];
+}
+
+/** Read the visible, addressable entries of one resolved directory. */
+async function readFolder(
+  roots: Roots,
   relative: string,
-  limit: number,
-  offset: number
-): Promise<Page<SkillFileEntry>> {
-  const size = pageSize(limit, offset);
-  const roots = await skillRoots(dir);
-  const target =
-    relative === "." ? roots.root : await resolveInside(roots, relative, name);
+  target: string,
+  name: string
+): Promise<FolderEntry[]> {
   const entries = await fs
     .readdir(target, { withFileTypes: true })
     .catch((error) => {
@@ -128,43 +130,169 @@ export async function listFiles(
     .sort((a, b) => a.name.localeCompare(b.name));
 
   // Directory entries already distinguish ordinary files from directories.
-  // Only links need resolution before pagination to calculate an accurate total.
-  type Entry = SkillFileEntry | { path: string; regularFile: string };
-  const files = await mapConcurrent(
+  // Only links need resolution.
+  const checked = await mapConcurrent(
     visible,
-    async (entry): Promise<Entry | undefined> => {
+    async (entry): Promise<FolderEntry | undefined> => {
       const child = path.posix.join(relative, entry.name);
+      const direct = path.join(target, entry.name);
       try {
         normalizeSkillPath(child);
-        if (entry.isDirectory()) return { path: child, type: "directory" };
+        if (entry.isDirectory())
+          return { path: child, target: direct, type: "directory" };
         if (entry.isFile())
-          return { path: child, regularFile: path.join(target, entry.name) };
+          return { path: child, target: direct, type: "file" };
         const resolved = await resolveInside(roots, child, name);
         const stat = await fs.lstat(resolved);
-        if (stat.isDirectory()) return { path: child, type: "directory" };
+        if (stat.isDirectory())
+          return { path: child, target: resolved, type: "directory" };
         if (stat.isFile())
-          return { path: child, type: "file", bytes: stat.size };
+          return { path: child, target: resolved, type: "file" };
       } catch {
         // Skip unaddressable paths and broken or out-of-scope links.
       }
     }
   );
-  const results = files.filter((file) => file !== undefined);
+  return checked.filter((entry) => entry !== undefined);
+}
+
+/** Do not follow an entry replaced with a link after the folder was read. */
+async function statEntry({ path: relative, target }: FolderEntry) {
+  const stat = await fs.lstat(target, { bigint: true }).catch(() => undefined);
+  if (!stat?.isFile())
+    throw new Error(
+      `File "${relative}" changed or became inaccessible during listing. Retry the request.`
+    );
+  return stat;
+}
+
+/** List one directory only. Never follow an unchecked entry to obtain its size. */
+export async function listFiles(
+  dir: string,
+  name: string,
+  relative: string,
+  limit: number,
+  offset: number
+): Promise<Page<SkillFileEntry>> {
+  const size = pageSize(limit, offset);
+  const roots = await skillRoots(dir);
+  const target =
+    relative === "." ? roots.root : await resolveInside(roots, relative, name);
+  const entries = await readFolder(roots, relative, target, name);
   const page = await mapConcurrent(
-    results.slice(offset, offset + size),
+    entries.slice(offset, offset + size),
     async (entry): Promise<SkillFileEntry> => {
-      if (!("regularFile" in entry)) return entry;
-      // Do not follow an entry replaced with a link after readdir.
-      const stat = await fs.lstat(entry.regularFile).catch(() => undefined);
-      if (!stat?.isFile()) {
-        throw new Error(
-          `File "${entry.path}" changed or became inaccessible during listing. Retry the request.`
-        );
-      }
-      return { path: entry.path, type: "file", bytes: stat.size };
+      if (entry.type === "directory")
+        return { path: entry.path, type: "directory" };
+      const { size: bytes } = await statEntry(entry);
+      return { path: entry.path, type: "file", bytes: Number(bytes) };
     }
   );
-  return makePage(page, results.length, offset);
+  return makePage(page, entries.length, offset);
+}
+
+/** A file found by {@link walkFiles}, with a checked way to read its bytes. */
+export interface WalkedFile {
+  path: string;
+  bytes: number;
+  revision: string;
+  read: () => Promise<{ content: Buffer; revision: string }>;
+}
+
+/** Every visible file of a skill, including those in its folders. */
+export async function walkFiles(
+  dir: string,
+  name: string,
+  maxFiles: number,
+  maxBytes: number
+): Promise<WalkedFile[]> {
+  const roots = await skillRoots(dir);
+  const files: FolderEntry[] = [];
+  const folders = [
+    { path: ".", target: roots.root, above: new Set([roots.root]) },
+  ];
+  // The loop also visits the folders that it adds.
+  for (const { path: relative, target, above } of folders) {
+    for (const entry of await readFolder(roots, relative, target, name)) {
+      if (entry.type === "file") files.push(entry);
+      // A link to a folder above it would never end.
+      else if (!above.has(entry.target))
+        folders.push({ ...entry, above: new Set(above).add(entry.target) });
+    }
+    if (files.length > maxFiles || folders.length > maxFiles)
+      throw new Error(`it has more than ${maxFiles} files or folders`);
+  }
+  return mapConcurrent(files, async (entry) => {
+    const stat = await statEntry(entry);
+    return {
+      path: entry.path,
+      bytes: Number(stat.size),
+      revision: fileRevision(stat),
+      read: () => readBytes(roots, name, entry.path, maxBytes),
+    };
+  });
+}
+
+const changed = (relative: string, when: string) =>
+  new Error(`File "${relative}" changed while ${when}. Retry the request.`);
+
+/**
+ * Give `use` an open file whose path stays inside the skill. Fail when
+ * something replaced or changed the file while it was opened or read.
+ */
+async function withFile<T>(
+  roots: Roots,
+  name: string,
+  relative: string,
+  use: (handle: fs.FileHandle, stat: BigIntStats) => Promise<T>
+): Promise<T> {
+  const target = await resolveInside(roots, relative, name);
+  const { handle, stat } = await openRegularFile(target, true).catch(
+    (error) => {
+      throw new Error(
+        `"${relative}" in skill "${name}" is not a regular file`,
+        { cause: error }
+      );
+    }
+  );
+  try {
+    // Recheck the resolved path and descriptor before reading. A swapped link
+    // or directory must not silently redirect the operation after resolution.
+    const current = await fs.lstat(await resolveInside(roots, relative, name), {
+      bigint: true,
+    });
+    if (current.dev !== stat.dev || current.ino !== stat.ino)
+      throw changed(relative, "opening");
+    const result = await use(handle, stat);
+    if (
+      fileRevision(await handle.stat({ bigint: true })) !== fileRevision(stat)
+    )
+      throw changed(relative, "reading");
+    return result;
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Read the exact bytes of a file, whatever its format. */
+export async function readBytes(
+  roots: Roots,
+  name: string,
+  relative: string,
+  maxBytes: number
+): Promise<{ content: Buffer; revision: string }> {
+  return withFile(roots, name, relative, async (handle, stat) => {
+    if (stat.size > maxBytes)
+      throw new Error(`File "${relative}" is larger than ${maxBytes} bytes`);
+    const content = Buffer.allocUnsafe(Number(stat.size));
+    let read = 0;
+    while (read < content.length) {
+      const { bytesRead } = await handle.read(content, read);
+      if (!bytesRead) throw changed(relative, "reading");
+      read += bytesRead;
+    }
+    return { content, revision: fileRevision(stat) };
+  });
 }
 
 /** A streamed decode holds an incomplete trailing character for the next page.
@@ -216,86 +344,57 @@ export async function readFileInsideSkill(
     );
 
   const roots = await skillRoots(dir);
-  const target = await resolveInside(roots, relative, name);
-  const { handle, stat } = await openRegularFile(target, true).catch(
-    (error) => {
-      throw new Error(
-        `"${relative}" in skill "${name}" is not a regular file`,
-        { cause: error }
-      );
+  const { buffer, more, totalBytes, version } = await withFile(
+    roots,
+    name,
+    relative,
+    async (handle, stat) => {
+      const totalBytes = Number(stat.size);
+      if (!options && totalBytes > MAX_FILE_BYTES) {
+        throw new Error(
+          `File "${relative}" exceeds maximum size of ${MAX_FILE_BYTES} bytes (${stat.size} bytes). Use max_bytes, --max-bytes or readSkillFilePage() to read it in parts.`
+        );
+      }
+      const version = createHash("sha256")
+        .update(fileRevision(stat))
+        .digest("hex")
+        .slice(0, 24);
+      if (options?.version !== undefined && options.version !== version)
+        throw new Error(
+          `File "${relative}" changed. Restart from offset 0 without version.`
+        );
+      if (!Number.isSafeInteger(totalBytes) || offset > totalBytes)
+        throw new Error(
+          `File size or offset is out of range (${stat.size} bytes)`
+        );
+
+      // Seek directly to the requested byte. At EOF allow one guard byte for growth.
+      const length = Math.min(maxBytes, totalBytes - offset);
+      const more = offset + length < totalBytes;
+      const buffer = Buffer.allocUnsafe(length + (more ? 0 : 1));
+      let read = 0;
+      while (read < buffer.length) {
+        const { bytesRead } = await handle.read(
+          buffer,
+          read,
+          buffer.length - read,
+          offset + read
+        );
+        if (!bytesRead) break;
+        read += bytesRead;
+      }
+      if (read !== length) throw changed(relative, "reading");
+      return { buffer: buffer.subarray(0, read), more, totalBytes, version };
     }
   );
-  try {
-    const totalBytes = Number(stat.size);
-    if (!options && totalBytes > MAX_FILE_BYTES) {
-      throw new Error(
-        `File "${relative}" exceeds maximum size of ${MAX_FILE_BYTES} bytes (${stat.size} bytes). Use max_bytes, --max-bytes or readSkillFilePage() to read it in parts.`
-      );
-    }
-    const revision = fileRevision(stat);
-    const version = createHash("sha256")
-      .update(revision)
-      .digest("hex")
-      .slice(0, 24);
-    if (options?.version !== undefined && options.version !== version)
-      throw new Error(
-        `File "${relative}" changed. Restart from offset 0 without version.`
-      );
-    if (!Number.isSafeInteger(totalBytes) || offset > totalBytes)
-      throw new Error(
-        `File size or offset is out of range (${stat.size} bytes)`
-      );
-
-    // Recheck the resolved path and descriptor before reading. A swapped link
-    // or directory must not silently redirect the operation after resolution.
-    const current = await fs.lstat(await resolveInside(roots, relative, name), {
-      bigint: true,
-    });
-    if (current.dev !== stat.dev || current.ino !== stat.ino) {
-      throw new Error(
-        `File "${relative}" changed while opening. Retry the request.`
-      );
-    }
-
-    // Seek directly to the requested byte. At EOF allow one guard byte for growth.
-    const length = Math.min(maxBytes, totalBytes - offset);
-    const more = offset + length < totalBytes;
-    const buffer = Buffer.allocUnsafe(length + (more ? 0 : 1));
-    let read = 0;
-    while (read < buffer.length) {
-      const { bytesRead } = await handle.read(
-        buffer,
-        read,
-        buffer.length - read,
-        offset + read
-      );
-      if (!bytesRead) break;
-      read += bytesRead;
-    }
-    if (
-      read !== length ||
-      fileRevision(await handle.stat({ bigint: true })) !== revision
-    ) {
-      throw new Error(
-        `File "${relative}" changed while reading. Retry the request.`
-      );
-    }
-    const { content, bytes } = decodePage(
-      buffer.subarray(0, read),
-      relative,
-      offset,
-      more
-    );
-    return {
-      path: relative,
-      content,
-      bytes,
-      offset,
-      totalBytes,
-      version,
-      ...(more ? { nextOffset: offset + bytes } : {}),
-    };
-  } finally {
-    await handle.close();
-  }
+  const { content, bytes } = decodePage(buffer, relative, offset, more);
+  return {
+    path: relative,
+    content,
+    bytes,
+    offset,
+    totalBytes,
+    version,
+    ...(more ? { nextOffset: offset + bytes } : {}),
+  };
 }

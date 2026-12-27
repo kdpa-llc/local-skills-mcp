@@ -153,6 +153,24 @@ describe("catalog notifications", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("reports every edited file to clients that hold native skills", async () => {
+    const native = [{ name: "example", revision: "1" }];
+    const resources = vi.fn(async () => {});
+    const stop = watchCatalog(
+      { listSkillSummaries: async () => [skill("same")] },
+      1000,
+      { resources },
+      undefined,
+      async () => native
+    );
+    await advance(1000);
+    expect(resources).not.toHaveBeenCalled();
+    native[0].revision = "2";
+    await advance(2000);
+    expect(resources).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it("ignores a failed pending scan after shutdown", async () => {
     const stop = watchCatalog(
       {

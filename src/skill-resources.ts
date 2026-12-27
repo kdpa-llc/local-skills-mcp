@@ -1,11 +1,12 @@
-import {
-  ProtocolError,
-  ProtocolErrorCode,
-  type ResourceLink,
-  type Server,
+import { isUtf8 } from "node:buffer";
+import type {
+  ReadResourceResult,
+  ResourceLink,
+  Server,
 } from "@modelcontextprotocol/server";
-import { menuPage } from "./mcp-catalog.js";
-import { MAX_FILE_BYTES } from "./skill-files.js";
+import { invalidParams, menuPage } from "./mcp-catalog.js";
+import { MAX_FILE_BYTES, readBytes, skillRoots } from "./skill-files.js";
+import { MAX_SKILL_BYTES } from "./skill-manifest.js";
 import type { SkillLoader } from "./skill-loader.js";
 import { isSkillName } from "./skill-name.js";
 import type { SkillFileEntry } from "./types.js";
@@ -14,32 +15,54 @@ const PREFIX = "skill://local/";
 const DOCUMENT_TEMPLATE = PREFIX + "{skill_name}/SKILL.md";
 const MAX_COMPLETIONS = 100;
 
-function resource(name: string, relative: string) {
+const MIME_TYPES: Record<string, string> = {
+  md: "text/markdown",
+  markdown: "text/markdown",
+  json: "application/json",
+  html: "text/html",
+  css: "text/css",
+  csv: "text/csv",
+  svg: "image/svg+xml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  pdf: "application/pdf",
+};
+
+/** Undefined for an extension that does not settle the type. */
+export function mimeType(relative: string): string | undefined {
+  const extension = /\.([a-z]+)$/i.exec(relative)?.[1].toLowerCase() ?? "";
+  return Object.hasOwn(MIME_TYPES, extension)
+    ? MIME_TYPES[extension]
+    : undefined;
+}
+
+export function skillUri(name: string, relative: string): string {
   const segments = [name, ...relative.split("/")];
+  return PREFIX + segments.map(encodeURIComponent).join("/");
+}
+
+function resource(name: string, relative: string) {
   return {
-    uri: PREFIX + segments.map(encodeURIComponent).join("/"),
-    mimeType: /\.(md|markdown)$/i.test(relative)
-      ? "text/markdown"
-      : "text/plain",
+    uri: skillUri(name, relative),
+    mimeType:
+      mimeType(relative) === "text/markdown" ? "text/markdown" : "text/plain",
   };
 }
 
 function visiblePath(segments: string[]) {
-  return (
-    segments.length > 0 &&
-    segments.every(
-      (segment) => isSkillName(segment) && !segment.startsWith(".")
-    )
+  return segments.every(
+    (segment) => isSkillName(segment) && !segment.startsWith(".")
   );
 }
 
 // Parse the original segments before any URL implementation can normalize away
 // "..". A URI is always a logical skill key plus a path, never a filesystem URL.
-function parseResource(uri: string) {
-  const invalid = new ProtocolError(
-    ProtocolErrorCode.InvalidParams,
-    "Invalid skill resource URI"
-  );
+// The path of the skill itself is empty.
+export function parseSkillUri(uri: string) {
+  const invalid = invalidParams("Invalid skill resource URI");
   if (!uri.startsWith(PREFIX) || /[?#]/.test(uri)) throw invalid;
   let segments: string[];
   try {
@@ -75,10 +98,70 @@ export function resourceLinks(
   return links;
 }
 
+type Content = ReadResourceResult["contents"][number];
+
+/** One readable page of text, for a person or model that opens a link. */
+async function readText(
+  loader: SkillLoader,
+  uri: string,
+  name: string,
+  relative: string
+): Promise<Content> {
+  const page = await loader.readSkillFilePage(name, relative).catch(() => {
+    // Do not expose absolute directories, filesystem errors or other skill names.
+    throw invalidParams(
+      "Skill resource unavailable. Choose an existing UTF-8 text file from the skill."
+    );
+  });
+  if (page.nextOffset !== undefined)
+    throw invalidParams(
+      "Resource exceeds 256 KiB. Use get_skill_file with max_bytes to read it in parts."
+    );
+  return {
+    uri,
+    mimeType: resource(name, relative).mimeType,
+    text: page.content,
+  };
+}
+
+/** The exact bytes, because a client checks them against the skill's digests. */
+async function readExact(
+  loader: SkillLoader,
+  uri: string,
+  name: string,
+  relative: string
+): Promise<Content> {
+  try {
+    const { path } = await loader.getSkillLocation(name);
+    const { content } = await readBytes(
+      await skillRoots(path),
+      name,
+      relative,
+      MAX_SKILL_BYTES
+    );
+    const type = mimeType(relative);
+    return isUtf8(content)
+      ? { uri, mimeType: type ?? "text/plain", text: content.toString("utf8") }
+      : {
+          uri,
+          mimeType: type ?? "application/octet-stream",
+          blob: content.toString("base64"),
+        };
+  } catch {
+    throw invalidParams(
+      "Skill resource unavailable. Choose an existing file of up to 16 MiB from the skill."
+    );
+  }
+}
+
 /** Opt-in read-only access to Markdown sources and visible supporting files. */
-export function registerSkillResources(server: Server, loader: SkillLoader) {
+export function registerSkillResources(
+  server: Server,
+  loader: SkillLoader,
+  exact = false
+) {
   server.setRequestHandler("resources/list", async ({ params }) => {
-    const page = await menuPage(loader, "resource", params?.cursor);
+    const page = await menuPage(loader, "resources", params?.cursor);
     return {
       resources: page.results.map(({ name, description }) => ({
         name,
@@ -125,27 +208,9 @@ export function registerSkillResources(server: Server, loader: SkillLoader) {
   );
 
   server.setRequestHandler("resources/read", async ({ params: { uri } }) => {
-    const { name, relative } = parseResource(uri);
-    const page = await loader.readSkillFilePage(name, relative).catch(() => {
-      // Do not expose absolute directories, filesystem errors or other skill names.
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        "Skill resource unavailable. Choose an existing UTF-8 text file from the skill."
-      );
-    });
-    if (page.nextOffset !== undefined)
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        "Resource exceeds 256 KiB. Use get_skill_file with max_bytes to read it in parts."
-      );
-    return {
-      contents: [
-        {
-          uri,
-          mimeType: resource(name, relative).mimeType,
-          text: page.content,
-        },
-      ],
-    };
+    const { name, relative } = parseSkillUri(uri);
+    if (!relative) throw invalidParams("Choose a file in the skill");
+    const read = exact ? readExact : readText;
+    return { contents: [await read(loader, uri, name, relative)] };
   });
 }

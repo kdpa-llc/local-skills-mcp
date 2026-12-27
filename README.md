@@ -55,6 +55,7 @@ name. The server communicates over standard input and output.
 - Search directory names, titles and complete descriptions, including Unicode keywords.
 - Browse results in pages. A large catalog is shortened to fit the tool list, and `--compact` leaves it out.
 - Inspect skills from your terminal and read large UTF-8 references in pages.
+- Use `--native-skills` to call skills as `/` commands in Claude Code, without copying them to its folders.
 - Use `--prompts` for a prompt menu or `--resources` to attach Markdown and reference files.
 - Combine personal, team and project skills. Follow symlinked skills and optionally scan groups.
 - Check the active catalog offline, including validation errors and which copies won an override.
@@ -197,6 +198,44 @@ For a reference larger than 256 KiB, set `max_bytes` on `get_skill_file`.
 Pass each returned `next_offset` as `offset` along with `version` to detect
 edits. [See the file API](docs/API.md#get_skill_file).
 
+### Use skills as commands in Claude Code
+
+Claude Code 2.1.331 or later can load skills from an MCP server as if they were
+its own. Add `--native-skills` and point the server at your shared folders.
+
+```json
+{
+  "mcpServers": {
+    "team": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "local-skills-mcp",
+        "--native-skills",
+        "--compact",
+        "--watch",
+        "--only-dir",
+        "/path/to/team-skills"
+      ]
+    }
+  }
+}
+```
+
+Type `/team:release-notes` to run a skill, or let Claude pick one that fits. The
+part before the colon is the server name from your configuration. `--compact`
+avoids listing every skill a second time in the tool description. `--watch`
+announces new and edited skills while a session is open.
+
+- Claude Code already loads `~/.claude/skills` and the project's
+  `.claude/skills`. `--only-dir` leaves them out, so they do not show up twice.
+- It keeps the first 100 skills of each server. Directories with the highest
+  priority come first. `search_skills` still finds the rest.
+- A skill must follow the [Agent Skills format](https://agentskills.io/specification), so its `name`
+  must match its folder. `--check` points out what to fix.
+
+See [native skills](docs/API.md#native-skills) for the details.
+
 ### Choose a prompt by hand
 
 For clients with a prompt menu, add `--prompts` to the server arguments and
@@ -247,23 +286,24 @@ The server considers roots in this order, from lowest to highest priority.
 for a machine-readable report. The check exits with status 1 for invalid active
 skills, discovery errors or an empty catalog. Warnings are advisory.
 
-| CLI flag                  | Environment variable          | Effect                                                                                                |
-| ------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `--only-dir <path>`       |                               | Use only the specified roots. Repeat to layer folders.                                                |
-| `--dir <path>`            | `SKILLS_DIRS`                 | Add roots. Repeat the flag or separate environment entries with `:` on macOS/Linux or `;` on Windows. |
-| `--no-default-dirs`       | `LOCAL_SKILLS_NO_DEFAULTS=1`  | Skip the standard home and working-directory locations.                                               |
-| `--no-builtins`           | `LOCAL_SKILLS_NO_BUILTINS=1`  | Omit package skills.                                                                                  |
-| `--project-dirs`          | `LOCAL_SKILLS_PROJECT_DIRS=1` | Give the four project roots highest priority.                                                         |
-| `--recursive`             | `LOCAL_SKILLS_RECURSIVE=1`    | Traverse groups up to eight levels deep. Stop at each skill.                                          |
-| `--max-depth <n>`         |                               | Enable recursion with a chosen depth. Zero scans direct children only.                                |
-| `--include-hidden <name>` |                               | Enable recursion and allow one hidden folder name, e.g. `.system`. Repeat as needed.                  |
-| `--resources`             | `LOCAL_SKILLS_RESOURCES=1`    | Offer raw skill documents and links to supporting files.                                              |
-| `--watch`                 | `LOCAL_SKILLS_WATCH=1`        | Notify clients about tool, prompt or resource menu changes.                                           |
-| `--watch-interval <ms>`   |                               | Enable watching and set the delay between scans (minimum 250 ms).                                     |
-| `--prompts`               | `LOCAL_SKILLS_PROMPTS=1`      | Offer skills through the MCP prompt menu.                                                             |
-| `--compact`               | `LOCAL_SKILLS_COMPACT=1`      | Let the client request the catalog through `search_skills`.                                           |
-| `--menu-chars <n>`        |                               | Set the size limit for the skill list in the tool description (default 16000, minimum 1000).          |
-| `--no-eval`               | `LOCAL_SKILLS_NO_EVAL=1`      | Hide the evaluator and reject direct calls to it.                                                     |
+| CLI flag                  | Environment variable           | Effect                                                                                                |
+| ------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `--only-dir <path>`       |                                | Use only the specified roots. Repeat to layer folders.                                                |
+| `--dir <path>`            | `SKILLS_DIRS`                  | Add roots. Repeat the flag or separate environment entries with `:` on macOS/Linux or `;` on Windows. |
+| `--no-default-dirs`       | `LOCAL_SKILLS_NO_DEFAULTS=1`   | Skip the standard home and working-directory locations.                                               |
+| `--no-builtins`           | `LOCAL_SKILLS_NO_BUILTINS=1`   | Omit package skills.                                                                                  |
+| `--project-dirs`          | `LOCAL_SKILLS_PROJECT_DIRS=1`  | Give the four project roots highest priority.                                                         |
+| `--recursive`             | `LOCAL_SKILLS_RECURSIVE=1`     | Traverse groups up to eight levels deep. Stop at each skill.                                          |
+| `--max-depth <n>`         |                                | Enable recursion with a chosen depth. Zero scans direct children only.                                |
+| `--include-hidden <name>` |                                | Enable recursion and allow one hidden folder name, e.g. `.system`. Repeat as needed.                  |
+| `--resources`             | `LOCAL_SKILLS_RESOURCES=1`     | Offer raw skill documents and links to supporting files.                                              |
+| `--native-skills`         | `LOCAL_SKILLS_NATIVE_SKILLS=1` | Let Claude Code and similar clients load skills as their own. Turns on `--resources`.                 |
+| `--watch`                 | `LOCAL_SKILLS_WATCH=1`         | Notify clients about tool, prompt or resource menu changes.                                           |
+| `--watch-interval <ms>`   |                                | Enable watching and set the delay between scans (minimum 250 ms).                                     |
+| `--prompts`               | `LOCAL_SKILLS_PROMPTS=1`       | Offer skills through the MCP prompt menu.                                                             |
+| `--compact`               | `LOCAL_SKILLS_COMPACT=1`       | Let the client request the catalog through `search_skills`.                                           |
+| `--menu-chars <n>`        |                                | Set the size limit for the skill list in the tool description (default 16000, minimum 1000).          |
+| `--no-eval`               | `LOCAL_SKILLS_NO_EVAL=1`       | Hide the evaluator and reject direct calls to it.                                                     |
 
 ### Example for a team
 

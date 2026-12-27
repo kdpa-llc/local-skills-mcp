@@ -368,6 +368,13 @@ describe("isolated directories and argument checks", () => {
     expect(resolveDirectories({ onlyDirs: [], env }).directories).toEqual([]);
   });
 
+  it("turns native skills on by flag or variable", () => {
+    expect(parseCliOptions([], {}).nativeSkills).toBe(false);
+    expect(parseCliOptions(["--native-skills"], {}).nativeSkills).toBe(true);
+    const env = { LOCAL_SKILLS_NATIVE_SKILLS: "1" };
+    expect(parseCliOptions([], env).nativeSkills).toBe(true);
+  });
+
   it("accepts opt-in watching and guards the timer range", () => {
     expect(parseCliOptions([], {}).watch).toBe(false);
     expect(parseCliOptions(["--resources"], {}).resources).toBe(true);

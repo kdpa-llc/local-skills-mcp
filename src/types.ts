@@ -105,6 +105,11 @@ export interface LocalSkillsServerOptions extends SkillLoaderOptions {
   watchIntervalMs?: number;
   /** Offer skill Markdown, name completions and visible reference links through MCP. */
   resources?: boolean;
+  /**
+   * Offer skills through the MCP Skills extension, for clients such as Claude
+   * Code that load them as their own. Also enables resources. Default: false.
+   */
+  nativeSkills?: boolean;
   /** Offer the catalog to clients that implement MCP prompts. Default: false. */
   prompts?: boolean;
 }

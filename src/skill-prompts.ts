@@ -1,9 +1,5 @@
-import {
-  ProtocolError,
-  ProtocolErrorCode,
-  type Server,
-} from "@modelcontextprotocol/server";
-import { menuPage } from "./mcp-catalog.js";
+import type { Server } from "@modelcontextprotocol/server";
+import { invalidParams, menuPage } from "./mcp-catalog.js";
 import { isSkillName } from "./skill-name.js";
 import type { SkillLoader } from "./skill-loader.js";
 
@@ -13,7 +9,7 @@ export function registerSkillPrompts(
   loader: SkillLoader
 ): void {
   server.setRequestHandler("prompts/list", async ({ params }) => {
-    const page = await menuPage(loader, "prompt", params?.cursor);
+    const page = await menuPage(loader, "prompts", params?.cursor);
     return {
       // Broken metadata remains discoverable through search and validation.
       prompts: page.results
@@ -35,28 +31,18 @@ export function registerSkillPrompts(
 
   server.setRequestHandler("prompts/get", async ({ params }) => {
     if (!isSkillName(params.name))
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        "Expected a skill directory name"
-      );
+      throw invalidParams("Expected a skill directory name");
     const args = params.arguments ?? {};
     if (Object.keys(args).some((key) => key !== "task"))
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        "Only the optional task argument is supported"
-      );
+      throw invalidParams("Only the optional task argument is supported");
 
     const skill = await loader.loadSkill(params.name).catch(() => {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
+      throw invalidParams(
         `Prompt "${params.name}" is unavailable. Check the name and validate its SKILL.md.`
       );
     });
     if (!skill.content)
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        `Prompt "${params.name}" has no instructions`
-      );
+      throw invalidParams(`Prompt "${params.name}" has no instructions`);
     const task = args.task?.trim();
     const text = task
       ? `${skill.content}\n\n## Task\n\n${task}`

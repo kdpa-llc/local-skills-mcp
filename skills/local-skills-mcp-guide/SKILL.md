@@ -26,7 +26,9 @@ checkout. Cite the file and function behind each answer.
    registers `prompts/list` and `prompts/get` on the same server.
    With `--resources`, `src/skill-resources.ts` exposes Markdown documents
    and bounded reads of visible references using logical URIs. Name completion
-   uses discovery without reading the Markdown.
+   uses discovery without reading the Markdown. With `--native-skills`,
+   `src/native-skills.ts` answers the MCP Skills extension, and
+   `src/skill-manifest.ts` hashes the files and applies the format rules.
 3. `SkillLoader` in `src/skill-loader.ts` manages the registry and resolves
    directory names. Its public methods load prompts, search, return locations
    and browse supporting files. `src/types.ts` describes the data structures.

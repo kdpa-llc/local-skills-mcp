@@ -29,6 +29,7 @@ export interface ResolvedCliOptions {
   noEval: boolean;
   prompts: boolean;
   resources?: boolean;
+  nativeSkills?: boolean;
   watch?: boolean;
   watchIntervalMs?: number;
   maxDepth?: number;
@@ -133,6 +134,7 @@ export function parseCliOptions(
     noEval: isTruthyEnv(env.LOCAL_SKILLS_NO_EVAL),
     prompts: isTruthyEnv(env.LOCAL_SKILLS_PROMPTS),
     resources: isTruthyEnv(env.LOCAL_SKILLS_RESOURCES),
+    nativeSkills: isTruthyEnv(env.LOCAL_SKILLS_NATIVE_SKILLS),
     watch: isTruthyEnv(env.LOCAL_SKILLS_WATCH),
     includeHiddenDirs: [],
     check: false,
@@ -222,6 +224,8 @@ export function parseCliOptions(
       options.watch = true;
     } else if (arg === "--resources") {
       options.resources = true;
+    } else if (arg === "--native-skills") {
+      options.nativeSkills = true;
     } else if (arg === "--prompts") {
       options.prompts = true;
     } else if (arg === "--no-eval") {
@@ -322,6 +326,8 @@ MCP server (default when no command is selected):
   --menu-chars <n>    Shorten descriptions in the get_skill list to fit (default ${DEFAULT_MENU_CHARS})
   --prompts           Offer skills in MCP prompt menus (env: LOCAL_SKILLS_PROMPTS=1)
   --resources         Offer skill documents and reference links (env: LOCAL_SKILLS_RESOURCES=1)
+  --native-skills     Let clients such as Claude Code load skills as their own
+                      (env: LOCAL_SKILLS_NATIVE_SKILLS=1)
   --watch             Notify clients of menu changes (env: LOCAL_SKILLS_WATCH=1)
   --watch-interval <ms>
                       Enable watching and set the interval (default ${DEFAULT_WATCH_INTERVAL_MS}, minimum 250)

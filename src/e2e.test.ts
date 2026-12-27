@@ -6,6 +6,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import { Client } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import {
   getDefaultEnvironment,
   StdioClientTransport,
@@ -409,6 +410,43 @@ describe.concurrent("compiled CLI", () => {
       await fs.unlink(path.join(dir, "SKILL.md"));
       await changed;
       expect((await client.listPrompts()).prompts).toEqual([]);
+    });
+
+    it("offers native skills that the client can verify, also after an edit", async ({
+      dir,
+      client,
+      connect,
+    }) => {
+      const file = path.join(dir, "SKILL.md");
+      const header = "---\nname: e2e-fixture\ndescription: Native.\n---\n";
+      await fs.writeFile(file, header + "First body");
+      await fs.writeFile(path.join(dir, "logo.png"), Buffer.from([0xff, 0]));
+      await connect("--native-skills", "--watch-interval=250");
+      const host = new SkillsClient(client);
+      expect(host.supported).toBe(true);
+      const { skills } = await host.list();
+      expect(skills).toHaveLength(1);
+      expect(skills[0].resources).toHaveLength(2);
+      expect(await host.read(skills[0])).toMatchObject({
+        text: header + "First body",
+      });
+      expect(
+        (await host.readDirectory("skill://local/e2e-fixture")).resources
+      ).toHaveLength(2);
+
+      // Only the body changes, so no menu text does.
+      const changed = new Promise<void>((resolve) =>
+        client.setNotificationHandler(
+          "notifications/resources/list_changed",
+          () => resolve()
+        )
+      );
+      await fs.writeFile(file, header + "Second, longer body");
+      await changed;
+      const [updated] = (await host.list()).skills;
+      expect(await host.read(updated)).toMatchObject({
+        text: header + "Second, longer body",
+      });
     });
 
     it("opts into the prompt picker independently of tool listing and evaluation", async ({
