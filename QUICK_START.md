@@ -1,282 +1,147 @@
-# Quick Start Guide
+# Quick start
 
-Get up and running with Local Skills MCP in 5 minutes!
+Use Node.js 22 or newer. The examples use an MCP client that accepts
+`mcpServers` JSON. You can check discovery without a client or model.
 
-## Prerequisites
-
-- Node.js 22+ installed
-- Claude Code or another MCP-compatible client
-
-## Installation
-
-### Step 1: Clone or Download
+## Install
 
 ```bash
-cd ~/projects
-git clone <repository-url> local-skills-mcp
+npm install -g local-skills-mcp
+local-skills-mcp --version
+local-skills-mcp --check --no-default-dirs
+```
+
+With no custom roots configured, the check should show `skill-creator`,
+`local-skills-mcp-guide` and `local-skills-mcp-usage`. A check reads and
+validates the files, prints a report and exits.
+
+For a local build, use a current Node 22 or 24 release and npm 11.
+
+```bash
+git clone https://github.com/kdpa-llc/local-skills-mcp.git
 cd local-skills-mcp
+npx --yes npm@11 ci
+npm run build
+node dist/bin.js --only-dir ./skills --check
 ```
 
-### Step 2: Install Dependencies
+The install step sets up Git hooks. The build creates the CLI in `dist/bin.js`
+and the library in `dist/index.js`.
 
-```bash
-npm install
+## Add your first skill
+
+In your project, create the following two files.
+
+```text
+skills/
+└── release-notes/
+    ├── SKILL.md
+    └── template.md
 ```
 
-This will automatically build the project (via the `prepare` script).
-
-### Step 3: Configure Claude Code
-
-Add the MCP server to your Claude Code configuration file:
-
-**Location:** `~/.config/claude-code/mcp.json` (Linux/Mac) or `%APPDATA%/claude-code/mcp.json` (Windows)
-
-**Option A: Auto-detect skills directory (Recommended)**
-
-```json
-{
-  "mcpServers": {
-    "local-skills": {
-      "command": "node",
-      "args": ["/full/path/to/local-skills-mcp/dist/index.js"]
-    }
-  }
-}
-```
-
-The server will automatically find skills in this priority order:
-
-1. `~/.claude/skills/` (if exists)
-2. `./.claude/skills/` (if exists)
-3. `./skills` (fallback)
-
-**Option B: Explicit skills directory**
-
-```json
-{
-  "mcpServers": {
-    "local-skills": {
-      "command": "node",
-      "args": ["/full/path/to/local-skills-mcp/dist/index.js"],
-      "env": {
-        "SKILLS_DIR": "/full/path/to/local-skills-mcp/skills"
-      }
-    }
-  }
-}
-```
-
-Use this if you want to explicitly specify where skills are stored.
-
-**Important:** Replace `/full/path/to/local-skills-mcp` with the actual absolute path to where you cloned the repository.
-
-### Step 4: Restart Claude Code
-
-Close and reopen Claude Code to load the MCP server.
-
-### Step 5: Test It!
-
-Open Claude Code and try these commands:
-
-```
-List all available skills
-```
-
-Claude will read the skill list from the `get_skill` tool description, which names every discovered skill.
-
-```
-Use the code-reviewer skill to review this code: [paste code here]
-```
-
-Claude will use the `invoke_skill` tool to load and apply the code-reviewer skill.
-
-## Verify Installation
-
-To verify the MCP server is working:
-
-1. **Check MCP Status** in Claude Code
-   - Look for "local-skills" in the MCP servers list
-   - Status should show as "connected"
-
-2. **List Skills**
-   Ask Claude: "What skills are available?"
-
-   You should see:
-   - code-reviewer
-   - test-generator
-   - documentation-writer
-   - debugging-assistant
-
-3. **Invoke a Skill**
-   Ask Claude: "Use the code-reviewer skill to review this function: [paste code]"
-
-## Create Your First Custom Skill
-
-### 1. Create the directory
-
-```bash
-mkdir skills/my-first-skill
-```
-
-### 2. Create SKILL.md
-
-```bash
-cat > skills/my-first-skill/SKILL.md << 'EOF'
----
-name: my-first-skill
-description: My first custom skill that greets users warmly
----
-
-You are a friendly assistant.
-
-Your task is to greet the user warmly and offer assistance.
-
-Be friendly, professional, and concise.
-EOF
-```
-
-### 3. Test it
-
-In Claude Code, ask: "Use my-first-skill"
-
-## SKILL.md Format
-
-Every skill is a single `SKILL.md` file with this structure:
+Put this in `skills/release-notes/SKILL.md`.
 
 ```markdown
 ---
-name: skill-name
-description: What the skill does and when to use it
+name: release-notes
+description: Turns a list of changes into release notes. Use when preparing a release.
 ---
 
-Skill instructions in Markdown...
-
-You are an expert at [domain].
-
-Your task is to [specific task].
-
-Guidelines:
-
-1. First guideline
-2. Second guideline
+Read template.md for the section headings. Group changes by user impact.
+Use one bullet per change and leave out empty sections.
 ```
 
-**Required:**
+Put this in `skills/release-notes/template.md`.
 
-- YAML frontmatter between `---` markers
-- `name` field (lowercase, hyphens allowed)
-- `description` field
-- Markdown content after the frontmatter
+```markdown
+## Added
+
+## Fixed
+
+## Migration steps
+```
+
+Try the skill locally from the project directory. These commands run without
+a model or a connected MCP client.
+
+```bash
+local-skills-mcp --only-dir ./skills --check
+local-skills-mcp --only-dir ./skills --search "release notes"
+local-skills-mcp --only-dir ./skills --show release-notes
+local-skills-mcp --only-dir ./skills --files release-notes
+local-skills-mcp --only-dir ./skills --show release-notes --path template.md
+```
+
+Look for `OK  release-notes`, then the matching description and the instructions
+you wrote. The last two commands should list `template.md` and print its three
+headings. Use `--list` to browse or append `--json` to any one command.
+`--only-dir` ignores inherited roots and bundled skills. Repeat it to include
+additional folders in priority order.
+
+## Connect your client
+
+Replace `/absolute/path/to/project/skills` with the folder containing
+`release-notes`. Use a trusted folder. The example keeps the initial tool list
+small and leaves external evaluation disabled.
+
+```json
+{
+  "mcpServers": {
+    "local-skills": {
+      "command": "local-skills-mcp",
+      "args": [
+        "--only-dir",
+        "/absolute/path/to/project/skills",
+        "--compact",
+        "--no-eval"
+      ]
+    }
+  }
+}
+```
+
+For a source checkout, set `command` to `node`. Insert the absolute path to
+`dist/bin.js` as the first argument before the flags. Reload your client's
+MCP configuration after changing it.
+
+## Verify the full flow
+
+Ask your agent to perform these steps.
+
+1. Call `search_skills` with `{"query":"release"}`.
+2. Call `get_skill` with `{"skill_name":"release-notes"}`.
+3. Call `list_skill_files` with `{"skill_name":"release-notes"}`.
+4. Call `get_skill_file` with `{"skill_name":"release-notes","relative_path":"template.md"}`.
+5. Call `validate_skill` with `{"skill_name":"release-notes"}`.
+
+Edit the instructions or template and repeat the relevant read. Changes
+inside an already configured directory appear on the next request.
+
+### Optional prompt menu
+
+If your client has an MCP prompt picker, add `--prompts` to the server
+arguments and reconnect. Select `release-notes`. For the optional `task`,
+try “Draft notes for a release that adds CSV export and fixes sorting.”
+Add `--watch` alongside `--prompts` if your client supports menu change
+notifications and should pick up new skills while connected.
+
+### Optional document picker
+
+If your client can attach MCP resources, add `--resources` and reconnect.
+Open `release-notes` to inspect the original Markdown with its YAML header.
+Clients with template completion can suggest names as you type.
+The `list_skill_files` response will also include a link to `template.md`.
 
 ## Troubleshooting
 
-### MCP Server Not Found
+| Symptom                            | What to check                                                                                                                                                        |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command unavailable                | Use an absolute executable path in your client. For a clone, check that `npm run build` created `dist/bin.js`.                                                       |
+| Terminal appears to wait           | By default the server waits for MCP messages on stdin. Use `--list` or `--check` for a one-shot command.                                                             |
+| Skill missing                      | Run `--check` with the client's flags and working directory. Pass the parent folder of the skill. For `team/release-notes/SKILL.md` under a root, add `--recursive`. |
+| Different copy loaded              | Read the `Overrides` lines. Later roots win. Check `SKILLS_DIR` and `--project-dirs`.                                                                                |
+| Name appears without a description | Run `validate_skill` to inspect missing fields or malformed YAML. Quote strings containing `: `.                                                                     |
+| Reference unavailable              | Use a path returned by `list_skill_files`. For large UTF-8 files, set `max_bytes` and follow the continuation hint.                                                  |
 
-**Symptom:** Claude says it doesn't have access to local-skills tools
-
-**Solution:**
-
-1. Check the path in `mcp.json` is correct and absolute
-2. Verify `dist/index.js` exists: `ls dist/index.js`
-3. Rebuild if needed: `npm run build`
-4. Restart Claude Code completely
-
-### No Skills Found
-
-**Symptom:** The `get_skill` tool description lists no skills
-
-**Solution:**
-
-1. Check `SKILLS_DIR` path is correct
-2. Verify skills directory exists: `ls skills/`
-3. Check example skills are present: `ls skills/code-reviewer/SKILL.md`
-
-### Build Errors
-
-**Symptom:** `npm install` or `npm run build` fails
-
-**Solution:**
-
-1. Check Node.js version: `node --version` (should be 18+)
-2. Remove node_modules: `rm -rf node_modules`
-3. Clear npm cache: `npm cache clean --force`
-4. Reinstall: `npm install`
-
-### YAML Parsing Errors
-
-**Symptom:** Skill fails to load with YAML error
-
-**Solution:**
-
-1. Ensure SKILL.md starts with `---\n`
-2. Ensure frontmatter ends with `\n---\n`
-3. Check YAML syntax (no tabs, proper format)
-4. Verify both `name` and `description` fields exist
-
-## Common Use Cases
-
-### Use Case 1: Code Review
-
-```
-Use the code-reviewer skill to review this React component:
-[paste component code]
-```
-
-### Use Case 2: Generate Tests
-
-```
-Use the test-generator skill to create tests for this function:
-[paste function code]
-```
-
-### Use Case 3: Write Documentation
-
-```
-Use documentation-writer to document this API endpoint:
-[paste endpoint code]
-```
-
-### Use Case 4: Debug Issues
-
-```
-Use debugging-assistant to help me debug this error:
-[paste error and relevant code]
-```
-
-## Next Steps
-
-- Read the full [README.md](README.md) for detailed documentation
-- Explore the [skills/](skills/) directory for examples
-- Create your own custom skills
-- Share your skills with others!
-
-## Tips for Success
-
-1. **Be Specific:** When invoking skills, clearly state which skill to use
-2. **Use Descriptive Names:** Make skill names clear and purposeful
-3. **Write Clear Descriptions:** Help Claude understand when to suggest each skill
-4. **Test Thoroughly:** Try skills with various inputs before relying on them
-5. **Organize Skills:** Group related skills in a logical directory structure
-
-## Development Mode
-
-If you're actively developing skills:
-
-```bash
-# Watch mode - automatically rebuilds on changes
-npm run watch
-```
-
-Keep this running in a terminal while you edit TypeScript files.
-
-## Getting Help
-
-- **Issues:** Report bugs and request features on GitHub
-- **Questions:** Check the README.md documentation
-- **Examples:** Look at the example skills for inspiration
-
-## Success!
-
-You're now ready to use Local Skills MCP! Start by listing available skills and experimenting with the examples.
-
-Happy skill building! 🚀
+See the [directory and flag reference](README.md#directories-and-overrides)
+and the [tool API](docs/API.md).

@@ -4,17 +4,13 @@ import prettier from "eslint-plugin-prettier/recommended";
 
 export default tseslint.config(
   eslint.configs.recommended,
-  ...tseslint.configs.recommendedTypeChecked,
-  prettier,
   {
+    files: ["**/*.ts"],
+    extends: tseslint.configs.recommendedTypeChecked,
     languageOptions: {
       parserOptions: {
         projectService: {
-          allowDefaultProject: [
-            "*.config.ts",
-            "*.config.js",
-            "vitest.global-setup.ts",
-          ],
+          allowDefaultProject: ["*.config.ts", "vitest.global-setup.ts"],
         },
         tsconfigRootDir: import.meta.dirname,
       },
@@ -48,14 +44,30 @@ export default tseslint.config(
     },
   },
   {
+    files: ["**/*.{js,mjs}"],
+    languageOptions: {
+      globals: {
+        Buffer: "readonly",
+        URL: "readonly",
+        clearTimeout: "readonly",
+        console: "readonly",
+        performance: "readonly",
+        process: "readonly",
+        setImmediate: "readonly",
+        setTimeout: "readonly",
+        structuredClone: "readonly",
+      },
+    },
+  },
+  prettier,
+  {
     ignores: [
       "dist",
       "node_modules",
-      "*.js",
       "*.d.ts",
       "coverage",
+      "docs/api/**",
       ".tmp",
-      "scripts/**",
       "vendor/**",
     ],
   }

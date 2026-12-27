@@ -5,9 +5,12 @@ import { CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalSkillsServer } from "./index.js";
 
-type ToolHandler = (request: {
-  params: { name: string; arguments: Record<string, unknown> };
-}) => Promise<{ content: { type: string; text: string }[] }>;
+type ToolHandler = (
+  request: {
+    params: { name: string; arguments: Record<string, unknown> };
+  },
+  extra?: { signal: AbortSignal }
+) => Promise<{ content: { type: string; text: string }[] }>;
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<unknown, ToolHandler>(),
@@ -52,7 +55,7 @@ describe("validation and evaluation registry boundaries", () => {
     await fs.writeFile(path.join(skills, "regular", "SKILL.md"), "fixture");
     await fs.writeFile(outsideFile, "outside fixture");
 
-    server = new LocalSkillsServer([skills]);
+    server = new LocalSkillsServer([skills], { noEval: false });
     const handler = mocks.handlers.get(CallToolRequestSchema);
     if (!handler) throw new Error("CallTool handler was not registered");
     callTool = handler;
@@ -219,6 +222,7 @@ describe("validation and evaluation registry boundaries", () => {
   });
 
   it("forwards every documented evaluation control and registered skill path", async () => {
+    const { signal } = new AbortController();
     const controls = {
       eval_set_path: path.join(skills, "eval.json"),
       max_iterations: 3,
@@ -230,18 +234,22 @@ describe("validation and evaluation registry boundaries", () => {
       description_override: "fixture description",
       model: "fixture-model",
     };
-    const result = await callTool({
-      params: {
-        name: "evaluate_skill",
-        arguments: { skill_name: "regular", ...controls },
+    const result = await callTool(
+      {
+        params: {
+          name: "evaluate_skill",
+          arguments: { skill_name: "regular", ...controls },
+        },
       },
-    });
+      { signal }
+    );
 
     expect(mocks.evaluate).toHaveBeenCalledTimes(1);
     expect(mocks.evaluate).toHaveBeenCalledWith(
       {
         skill_name: "regular",
         skill_path: path.join(skills, "regular"),
+        signal,
         ...controls,
       },
       expect.any(String)

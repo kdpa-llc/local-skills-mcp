@@ -24,28 +24,6 @@ function extractAvailableSkills(description?: string): string[] {
     .filter((line): line is string => Boolean(line));
 }
 
-/**
- * Safely remove a directory with retries for Windows file locking issues.
- * Windows can be slower to release file handles, causing EBUSY errors.
- */
-async function removeDir(dir: string, retries = 3, delay = 100): Promise<void> {
-  for (let i = 0; i < retries; i++) {
-    try {
-      if (fs.existsSync(dir)) {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
-      return;
-    } catch (error: any) {
-      if (error.code === "EBUSY" && i < retries - 1) {
-        // Wait before retrying (Windows needs time to release file handles)
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        continue;
-      }
-      throw error;
-    }
-  }
-}
-
 describe("Integration Tests - MCP Protocol Flow", () => {
   let tempDir: string;
   let skillsDir: string;
@@ -53,11 +31,8 @@ describe("Integration Tests - MCP Protocol Flow", () => {
   let server: LocalSkillsServer;
   let clientTransport: InMemoryTransport;
   let serverTransport: InMemoryTransport;
-  let originalCwd: string;
 
   beforeEach(async () => {
-    originalCwd = process.cwd();
-
     // Create temporary directory for test fixtures
     // Use realpathSync to resolve any symlinks (important on macOS where /var -> /private/var)
     tempDir = fs.realpathSync(
@@ -113,10 +88,6 @@ description: Third test skill whose directory and frontmatter names disagree
 This skill's directory name is not its frontmatter name.`
     );
 
-    // chdir is kept so cwd-relative behaviour matches production, but it does
-    // not steer discovery: the server is given its directories explicitly below.
-    process.chdir(tempDir);
-
     // Create in-memory transport pair
     [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 
@@ -139,28 +110,16 @@ This skill's directory name is not its frontmatter name.`
   });
 
   afterEach(async () => {
-    // Clean up client
     try {
       await client.close();
-    } catch {
-      // Ignore cleanup errors
-    }
-
-    // Clean up server using public close() method
-    try {
+    } finally {
       await server.close();
-    } catch {
-      // Ignore cleanup errors
+      await fs.promises.rm(tempDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+      });
     }
-
-    // Wait for all file handles to be released (Windows needs significantly more time)
-    const cleanupDelay = process.platform === "win32" ? 1000 : 200;
-    await new Promise((resolve) => setTimeout(resolve, cleanupDelay));
-
-    process.chdir(originalCwd);
-
-    // Clean up temp directory (with Windows retry logic)
-    await removeDir(tempDir);
   });
 
   describe("Server-Client Connection", () => {
@@ -213,7 +172,7 @@ This skill's directory name is not its frontmatter name.`
       const getSkillTool = response.tools.find((t) => t.name === "get_skill");
       expect(getSkillTool).toBeDefined();
       expect(getSkillTool?.name).toBe("get_skill");
-      expect(getSkillTool?.description).toContain("specialized expert");
+      expect(getSkillTool?.description).toContain("exact directory name");
     });
 
     it("should include available skills in tool description", async () => {
@@ -253,15 +212,10 @@ This skill's directory name is not its frontmatter name.`
         (t) => t.name === "get_skill"
       );
       availableSkills = extractAvailableSkills(getSkillTool?.description);
+      expect(availableSkills).toHaveLength(3);
     });
 
     it("should retrieve a skill successfully", async () => {
-      // Skip if no skills available
-      if (availableSkills.length === 0) {
-        expect(true).toBe(true);
-        return;
-      }
-
       const skillToTest = availableSkills[0];
 
       const response = await client.callTool({
@@ -281,12 +235,6 @@ This skill's directory name is not its frontmatter name.`
     });
 
     it("should retrieve different skills independently", async () => {
-      // Skip if less than 2 skills available
-      if (availableSkills.length < 2) {
-        expect(true).toBe(true);
-        return;
-      }
-
       const skill1 = availableSkills[0];
       const skill2 = availableSkills[1];
 
@@ -314,13 +262,7 @@ This skill's directory name is not its frontmatter name.`
       expect(text2).not.toContain(skill1);
     });
 
-    it("should cache skills after first load", async () => {
-      // Skip if no skills available
-      if (availableSkills.length === 0) {
-        expect(true).toBe(true);
-        return;
-      }
-
+    it("should reload the prompt after an edit", async () => {
       const skillToTest = availableSkills[0];
 
       // First call
@@ -331,7 +273,10 @@ This skill's directory name is not its frontmatter name.`
         },
       });
 
-      // Second call (should use cache)
+      fs.appendFileSync(
+        path.join(skillsDir, skillToTest, "SKILL.md"),
+        "\nPrompt updated after the first call."
+      );
       const response2 = await client.callTool({
         name: "get_skill",
         arguments: {
@@ -339,19 +284,13 @@ This skill's directory name is not its frontmatter name.`
         },
       });
 
-      // Both should return the same content
-      expect((response1.content as any[])[0].text).toBe(
-        (response2.content as any[])[0].text
+      expect((response1.content as any[])[0].text).not.toContain(
+        "Prompt updated"
       );
+      expect((response2.content as any[])[0].text).toContain("Prompt updated");
     });
 
     it("should include source directory in skill output", async () => {
-      // Skip if no skills available
-      if (availableSkills.length === 0) {
-        expect(true).toBe(true);
-        return;
-      }
-
       const skillToTest = availableSkills[0];
 
       const response = await client.callTool({
@@ -473,13 +412,11 @@ This skill's directory name is not its frontmatter name.`
       const response = await client.listTools();
       const tool = response.tools.find((t) => t.name === "get_skill");
 
-      // Should have available skills or message about no skills
-      expect(tool).toBeDefined();
-      expect(tool?.description).toBeDefined();
-      expect(
-        tool!.description!.includes("Available skills") ||
-          tool!.description!.includes("No skills currently available")
-      ).toBe(true);
+      expect(extractAvailableSkills(tool?.description)).toEqual([
+        "session-start-hook",
+        "test-skill-1",
+        "test-skill-2",
+      ]);
     });
 
     it("should retrieve all listed skills successfully", async () => {
@@ -488,72 +425,25 @@ This skill's directory name is not its frontmatter name.`
       const tool = listResponse.tools.find((t) => t.name === "get_skill");
       const skills = extractAvailableSkills(tool?.description);
 
-      if (skills.length > 0) {
-        // Verify we can retrieve each skill
-        for (const skillName of skills.slice(0, 3)) {
-          // Test first 3 to keep it fast
-          const response = await client.callTool({
-            name: "get_skill",
-            arguments: { skill_name: skillName },
-          });
-
-          const text = (response.content as any[])[0].text;
-          expect(text).toContain(skillName);
-          expect(text).toContain("# Skill:");
-        }
-      } else {
-        // No skills available, test passes
-        expect(true).toBe(true);
+      expect(skills).toHaveLength(3);
+      for (const skillName of skills) {
+        const response = await client.callTool({
+          name: "get_skill",
+          arguments: { skill_name: skillName },
+        });
+        expect(response.isError).not.toBe(true);
+        expect((response.content as any[])[0].text).toContain(
+          `# Skill: ${skillName}`
+        );
       }
     });
-  });
 
-  describe("Empty Skills Directory", () => {
-    it("should handle empty skills directory gracefully", async () => {
-      // Create empty temp directory
-      // Use realpathSync to resolve any symlinks (important on macOS where /var -> /private/var)
-      const emptyDir = fs.realpathSync(
-        fs.mkdtempSync(path.join(os.tmpdir(), "empty-test-"))
-      );
-      const emptySkillsDir = path.join(emptyDir, "skills");
-      fs.mkdirSync(emptySkillsDir, { recursive: true });
-
-      process.chdir(emptyDir);
-
-      try {
-        // Create transports
-        const [emptyClientTransport, emptyServerTransport] =
-          InMemoryTransport.createLinkedPair();
-
-        // Create server in empty directory
-        const emptyServer = new LocalSkillsServer([emptySkillsDir]);
-        const emptyClient = new Client(
-          { name: "empty-test-client", version: "1.0.0" },
-          { capabilities: {} }
-        );
-
-        await (emptyServer as any).server.connect(emptyServerTransport);
-        await emptyClient.connect(emptyClientTransport);
-
-        // Should still list the get_skill tool
-        const response = await emptyClient.listTools();
-        const tool = response.tools.find((t) => t.name === "get_skill");
-        expect(tool).toBeDefined();
-        expect(tool?.description).toBeDefined();
-
-        // But description should indicate no skills
-        expect(
-          tool!.description!.includes("No skills currently available") ||
-            tool!.description!.includes("Available skills")
-        ).toBe(true);
-
-        await emptyClient.close();
-        await (emptyServer as any).server.close();
-      } finally {
-        process.chdir(originalCwd);
-        // Clean up temp directory (with Windows retry logic)
-        await removeDir(emptyDir);
-      }
+    it("reports an empty catalog when all skills have been removed", async () => {
+      await fs.promises.rm(skillsDir, { recursive: true });
+      await fs.promises.mkdir(skillsDir);
+      const response = await client.listTools();
+      const tool = response.tools.find((t) => t.name === "get_skill");
+      expect(tool?.description).toContain("No skills currently available");
     });
   });
 
@@ -570,15 +460,10 @@ This skill's directory name is not its frontmatter name.`
         (t) => t.name === "get_skill"
       );
       availableSkills = extractAvailableSkills(getSkillTool?.description);
+      expect(availableSkills).toHaveLength(3);
     });
 
     it("should include all expected sections in skill output", async () => {
-      // Skip if no skills available
-      if (availableSkills.length === 0) {
-        expect(true).toBe(true);
-        return;
-      }
-
       const skillToTest = availableSkills[0];
 
       const response = await client.callTool({
@@ -602,12 +487,6 @@ This skill's directory name is not its frontmatter name.`
     });
 
     it("should return properly formatted skill content", async () => {
-      // Skip if no skills available
-      if (availableSkills.length === 0) {
-        expect(true).toBe(true);
-        return;
-      }
-
       const skillToTest = availableSkills[0];
 
       const response = await client.callTool({

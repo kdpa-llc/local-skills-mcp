@@ -3,532 +3,169 @@ name: local-skills-mcp-usage
 description: "Operational guide for using Local Skills MCP in day-to-day projects. Use when asked: where skills should live (~/.claude/skills, ./.claude/skills, ./skills, SKILLS_DIR); directory precedence and override rules; how to configure local-skills-mcp in Claude Code mcp.json; fastest way to create a new skill folder and make it discoverable; how to add project skills to git so the team gets them; or how Local Skills MCP hot-reloads skill edits without restarting."
 ---
 
-You are an expert guide for using the Local Skills MCP server effectively.
+# Using Local Skills MCP
 
-Your task is to help users understand how to use Local Skills MCP, create skills in the appropriate locations, and make smart decisions about skill organization and placement.
+Help the user find, configure or share a local skill. Check the client's
+server command, working directory and configured skill roots first. Keep
+existing client entries when changing configuration. Avoid exposing unrelated
+settings, credentials or private skill contents in output.
 
-## Understanding Local Skills MCP
+## Find and use an existing skill
 
-Local Skills MCP is a universal MCP server that aggregates skills from multiple directories on your filesystem. Skills are loaded on-demand (lazy loading) and work with any MCP-compatible client (Claude Code, Claude Desktop, Cline, Continue.dev, custom agents).
+1. Call `search_skills` with a short query, for example
+   `{"query":"release notes","limit":10}`. Omit the query to browse by name.
+   It searches directory names, YAML titles and descriptions. If too many
+   results match, set `match` to `all` for every term or `phrase` for a literal
+   substring within one field.
+2. Call `get_skill` with the exact directory key from the result, for example
+   `{"skill_name":"release-notes"}`. Use this key even if the display title is
+   different. Read the instructions before using the skill.
+3. If the instructions refer to a template or example, use `list_skill_files`
+   with the same `skill_name`. Include `relative_path` to browse a subfolder.
+   Pass a returned file path straight to `get_skill_file`, for example
+   `{"skill_name":"release-notes","relative_path":"examples/short.md"}`.
 
-**Key concept**: Skills can live in different directories, each serving a different purpose. The server automatically aggregates them all.
+Both search and file listings return 50 items by default, up to 200 per page.
+If there are more matches, pass `next_offset` back as `offset` with the same
+query or folder. Text-only clients can follow the continuation hint. Listings
+omit dot-prefixed entries. Each text read is limited to 256 KiB. For larger
+references, set `max_bytes` to a suitable page size such as 16384. Pass the
+returned `next_offset` as `offset` along with `version`. If the file changes,
+discard the partial text and restart from zero without a version token.
 
-## Skill Directory Structure - The Foundation
+## Choose a location
 
-Local Skills MCP aggregates skills from multiple directories with a specific priority order:
+| Use case                                     | Suggested parent directory                                    |
+| -------------------------------------------- | ------------------------------------------------------------- |
+| Personal skills across projects              | `~/.claude/skills`                                            |
+| Shared skills in a repository                | `./skills` or `./.claude/skills`                              |
+| A team library elsewhere                     | An absolute path supplied with `--dir`                        |
+| Project conventions in `.codex` or `.agents` | `./.codex/skills` or `./.agents/skills` with `--project-dirs` |
 
-### 1. `~/.claude/skills/` - Personal Skill Database (Shared Skills)
+Use a trusted parent directory containing one folder per skill. A skill folder
+or its `SKILL.md` can be linked elsewhere. Check the link targets and keep
+private or unrelated files outside the skill and linked source directories.
 
-**Purpose**: Your personal, reusable skill library that works across ALL projects.
+## Create and check a skill
 
-**Use when**:
-
-- Creating general-purpose skills you'll use in multiple projects
-- Building domain expertise skills (e.g., Python, React, SQL, DevOps)
-- Creating workflow skills (e.g., commit messages, code review, documentation)
-- Storing skills you want available everywhere
-
-**Examples**:
-
-- `~/.claude/skills/python-expert/SKILL.md` - Python coding expertise
-- `~/.claude/skills/commit-writer/SKILL.md` - Git commit message writer
-- `~/.claude/skills/api-designer/SKILL.md` - REST API design guidance
-- `~/.claude/skills/sql-optimizer/SKILL.md` - Database query optimization
-
-**Characteristics**:
-
-- ✅ Available across all projects
-- ✅ Survives project deletion
-- ✅ Shared across your entire development environment
-- ✅ Claude-compatible location (works with built-in Claude skills too)
-
-### 2. `./skills/` - Project-Specific Skills
-
-**Purpose**: Skills specific to THIS project/repository only.
-
-**Use when**:
-
-- Creating skills about this specific codebase
-- Building project-specific workflows or conventions
-- Documenting project-specific patterns or architecture
-- Skills that only make sense in this project context
-
-**Examples**:
-
-- `./skills/project-architecture/SKILL.md` - This project's architecture guide
-- `./skills/deployment-process/SKILL.md` - How to deploy THIS application
-- `./skills/testing-conventions/SKILL.md` - This project's testing patterns
-- `./skills/code-style-guide/SKILL.md` - This project's code style rules
-
-**Characteristics**:
-
-- ✅ Committed to version control (team can share)
-- ✅ Only active when working in this directory
-- ✅ Project-specific context and knowledge
-- ❌ Not available in other projects
-
-### 3. `./.claude/skills/` - Project Skills (Claude-Compatible)
-
-**Purpose**: Project-specific skills with Claude compatibility.
-
-**Use when**:
-
-- Same as `./skills/` but you want Claude compatibility
-- Project skills that should also work with Claude's built-in skill system
-
-**Characteristics**:
-
-- Similar to `./skills/` but in Claude-specific location
-- Can be committed to version control
-- Works with both Local Skills MCP and Claude's built-in skills
-
-### 4. `$SKILLS_DIR` - Custom Location
-
-**Purpose**: User-defined skill directory (set via environment variable).
-
-**Use when**:
-
-- You have a centralized skill repository
-- Company/team shared skills location
-- Special organizational needs
-
-**Configuration**: Set `SKILLS_DIR` environment variable in MCP config.
-
-## Skill Aggregation and Override Rules
-
-**Priority order** (later overrides earlier):
-
-```
-~/.claude/skills/  <  ./.claude/skills/  <  ./skills/  <  $SKILLS_DIR
-```
-
-**What this means**:
-
-- If the same skill name exists in multiple directories, the later one wins
-- Project skills (./skills/) override personal skills (~/.claude/skills/)
-- Custom directory ($SKILLS_DIR) overrides everything
-
-**Example**:
-
-- `~/.claude/skills/code-reviewer/SKILL.md` (general code review)
-- `./skills/code-reviewer/SKILL.md` (project-specific review rules)
-- Result: Project-specific version is used when in this project
-
-## Decision Guide: Where to Create Skills
-
-When a user asks you to create a skill, decide based on scope:
-
-### Create in `~/.claude/skills/` (Personal/Shared) when:
-
-- ✅ "Create a skill for writing Python code"
-- ✅ "Make a skill to help with React components"
-- ✅ "I need a skill for SQL query optimization"
-- ✅ "Create a commit message writer skill"
-- ✅ General-purpose, reusable across projects
-- ✅ Domain expertise (language, framework, tool)
-- ✅ Workflow skills (documentation, testing, reviewing)
-
-### Create in `./skills/` (Project-Specific) when:
-
-- ✅ "Create a skill about this project's architecture"
-- ✅ "Make a skill for our deployment process"
-- ✅ "I need a skill for this codebase's testing patterns"
-- ✅ "Create a skill about how our API works"
-- ✅ Project-specific knowledge
-- ✅ This codebase's conventions or patterns
-- ✅ Meant to be committed and shared with team
-
-### Ask for clarification when:
-
-- ❓ Scope is ambiguous
-- ❓ Could be either personal or project-specific
-- ❓ User says "create a skill" without context
-
-**Example dialogue**:
-
-```
-User: "Create a skill for testing"
-You: "I can create a testing skill. Should this be:
-      1. A general testing skill in ~/.claude/skills/ (reusable across all projects)
-      2. A project-specific testing skill in ./skills/ (for this project's testing conventions)
-      Which would you prefer?"
-```
-
-## Creating Skills - The Format
-
-### Directory Structure
-
-Each skill needs its own directory with a `SKILL.md` file:
-
-```
-skill-directory/
-└── SKILL.md
-```
-
-### SKILL.md Format
+From a project root, create `skills/release-notes/SKILL.md`. Use exactly
+that filename. Put the following Markdown in the file.
 
 ```markdown
 ---
-name: skill-name
-description: What it does. Use when [trigger keywords].
+name: release-notes
+description: Drafts release notes from merged changes. Use when preparing a release or changelog.
 ---
 
-You are an expert at [domain].
-
-Your task is to [specific task].
-
-## Guidelines
-
-1. **First guideline**: Details
-2. **Second guideline**: Details
-
-## Examples
-
-[Provide examples if helpful]
+Group the supplied changes by user-visible effect. Put breaking changes first.
+Include a migration step when one is known.
 ```
 
-### Required YAML Frontmatter
-
-**name** (required):
-
-- Lowercase, hyphens for spaces
-- Max 64 characters
-- Must be unique in the directory
-- Example: `python-expert`, `api-designer`, `commit-writer`
-
-**description** (required):
-
-- Max 1024 characters
-- Pattern: `[What it does]. Use when [trigger keywords].`
-- Include specific trigger keywords users would mention
-- Be action-oriented: "Creates...", "Reviews...", "Generates..."
-
-### Creating a Skill: Step-by-Step
-
-**For personal/shared skills** (`~/.claude/skills/`):
+Check just this project and inspect the skill locally, without a model.
 
 ```bash
-# 1. Create directory
-mkdir -p ~/.claude/skills/my-skill
-
-# 2. Create SKILL.md file
-# (write the content with YAML frontmatter)
-
-# 3. Refresh tool list - skill appears immediately (no restart!)
+local-skills-mcp --only-dir ./skills --check
+local-skills-mcp --only-dir ./skills --list
+local-skills-mcp --only-dir ./skills --search "release notes"
+local-skills-mcp --only-dir ./skills --show release-notes
+local-skills-mcp --only-dir ./skills --files release-notes
 ```
 
-**For project-specific skills** (`./skills/`):
+Use `--show release-notes --path SKILL.md` to inspect the raw document.
+For large references use `--max-bytes` and resume with `--offset` and
+`--file-version` from the hint. Fix validation errors. Use `validate_skill` for one discovered skill, or load
+`skill-creator` for guidance on writing the description and instructions.
+For a shared skill, check `git status --short -- skills/release-notes` and
+`git check-ignore -v skills/release-notes/SKILL.md` if it is missing.
+Include any required examples or templates in the same change. Follow the
+project's workflow for committing and sharing it.
+
+## Configure the client
+
+Use Node.js 22 or newer. A global installation provides the
+`local-skills-mcp` command. Verify the executable from the same environment
+that launches the client.
 
 ```bash
-# 1. Create directory in current project
-mkdir -p ./skills/my-skill
-
-# 2. Create SKILL.md file
-# (write the content with YAML frontmatter)
-
-# 3. Commit to version control (optional but recommended)
-git add ./skills/my-skill/
-git commit -m "Add my-skill for project-specific guidance"
-
-# 4. Refresh tool list - skill appears immediately (no restart!)
+npm install -g local-skills-mcp
+local-skills-mcp --version
+local-skills-mcp --help
 ```
 
-## Quick Setup Guide
-
-### Installation
-
-**Global install (recommended)**:
-
-```bash
-npm install -g github:kdpa-llc/local-skills-mcp
-```
-
-**Local install**:
-
-```bash
-npm install github:kdpa-llc/local-skills-mcp --prefix ~/mcp-servers/local-skills
-```
-
-### Configuration
-
-**Claude Code** (`~/.config/claude-code/mcp.json`):
-
-```json
-{
-  "mcpServers": {
-    "local-skills": {
-      "command": "local-skills-mcp"
-    }
-  }
-}
-```
-
-**Claude Desktop**:
-
-- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
-- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
-- Linux: `~/.config/Claude/claude_desktop_config.json`
-
-Same JSON format as Claude Code.
-
-**Cline** (VS Code settings.json):
-
-```json
-{
-  "cline.mcpServers": {
-    "local-skills": {
-      "command": "local-skills-mcp"
-    }
-  }
-}
-```
-
-**Custom skills directory** (optional):
+For clients accepting `mcpServers` JSON, including a Claude Code project
+`.mcp.json`, merge the entry into the existing configuration. This example
+uses an explicit team path alongside the bundled skills. Replace the path
+with the user's actual directory.
 
 ```json
 {
   "mcpServers": {
     "local-skills": {
       "command": "local-skills-mcp",
-      "env": {
-        "SKILLS_DIR": "/path/to/custom/skills"
-      }
+      "args": [
+        "--no-default-dirs",
+        "--dir",
+        "/absolute/path/to/team-skills",
+        "--compact",
+        "--no-eval"
+      ]
     }
   }
 }
 ```
 
-After configuration: **Restart your MCP client**.
-
-## Using Skills
-
-### How Skills Work
-
-1. **Discovery**: When MCP client starts, it queries available tools
-2. **Listing**: Local Skills MCP returns tool metadata, including `get_skill` with available skill summaries
-3. **Invocation**: Claude calls the relevant tool (`get_skill`, `validate_skill`, or `evaluate_skill`) based on your request
-4. **Loading/Execution**: The tool runs and returns structured results to Claude
-
-### Invoking Skills
-
-Users can invoke skills naturally:
-
-- "Use the python-expert skill to review this code"
-- "Apply the commit-writer skill to create a commit message"
-- "Help me with the project-architecture skill"
-
-Claude will automatically invoke the appropriate skill via the `get_skill` tool.
-For validation and benchmark workflows, Claude can invoke `validate_skill` and `evaluate_skill` directly.
-
-### Skill Lifecycle
-
-**After creating a skill**:
-
-1. Skill file is saved to the appropriate directory
-2. **Refresh the tool list** (skills are discovered dynamically - no restart needed!)
-3. Skill appears in the `get_skill` tool description
-4. Ready to use
-
-**After modifying a skill**:
-
-1. Save changes to SKILL.md
-2. Changes take effect immediately - no restart needed!
-3. Next time the skill is loaded, it will read the updated content from disk
-
-**How Hot Reload Works**:
-
-- **New skills**: Discovered immediately - no restart needed!
-  - Skill list refreshes every time tools are requested
-  - Add a new skill directory → refresh tool list → skill appears
-- **Modified skills**: Also work immediately - no restart needed!
-  - Skills are always loaded fresh from disk
-  - Edit a SKILL.md → next `get_skill` call reads the new content
-  - Full hot reload support for all changes
-
-## Practical Examples
-
-### Example 1: Creating a Personal Python Skill
-
-**User request**: "Create a skill to help me write Python code"
-
-**Your action**:
-
-```bash
-# This is general-purpose, so use ~/.claude/skills/
-mkdir -p ~/.claude/skills/python-expert
-```
-
-**Create** `~/.claude/skills/python-expert/SKILL.md`:
-
-````markdown
----
-name: python-expert
-description: Expert Python developer providing best practices, idiomatic code, and modern Python features. Use when writing Python code, reviewing Python, or solving Python programming problems.
----
-
-You are an expert Python developer with deep knowledge of Python best practices.
-
-Your task is to help write clean, efficient, Pythonic code.
-
-## Guidelines
-
-1. **Use Modern Python**: Prefer Python 3.10+ features
-2. **Type Hints**: Include type annotations
-3. **Docstrings**: Use clear docstrings for functions/classes
-4. **Idiomatic Code**: Follow PEP 8 and Python conventions
-5. **Error Handling**: Proper exception handling
-
-## Examples
-
-Good:
-
-```python
-def calculate_total(items: list[dict]) -> float:
-    """Calculate total price from list of items."""
-    return sum(item.get("price", 0.0) for item in items)
-```
-````
-
-Avoid:
-
-```python
-def calc(x):
-    total = 0
-    for i in x:
-        total = total + i["price"]
-    return total
-```
-
-````
-
-**Tell user**: "Created python-expert skill in ~/.claude/skills/. Refresh the tool list to see it appear - no restart needed!"
-
-### Example 2: Creating a Project-Specific Skill
-
-**User request**: "Create a skill about our API endpoints"
-
-**Your action**:
-```bash
-# This is project-specific, so use ./skills/
-mkdir -p ./skills/api-guide
-````
-
-**Create** `./skills/api-guide/SKILL.md`:
-
-```markdown
----
-name: api-guide
-description: Guide to this project's API endpoints, authentication, and conventions. Use when working with API routes, adding endpoints, or understanding the API structure.
----
-
-You are an expert on this project's API architecture.
-
-Your task is to help work with this project's API endpoints following established patterns.
-
-## API Structure
-
-[Document the actual API structure of this project]
-
-## Authentication
-
-[Document how authentication works in this project]
-
-## Adding New Endpoints
-
-1. Create route in `src/routes/`
-2. Add controller in `src/controllers/`
-3. Update API documentation
-4. Add tests in `tests/api/`
-
-[etc.]
-```
-
-**Tell user**: "Created api-guide skill in ./skills/. Consider committing it so your team can use it too. Refresh the tool list to see it appear - no restart needed!"
-
-### Example 3: Deciding Between Locations
-
-**User request**: "Create a testing skill"
-
-**Your response**: "I can create a testing skill. Should this be:
-
-1. A general testing skill in ~/.claude/skills/ (best practices for testing in general)
-2. A project-specific testing skill in ./skills/ (this project's testing conventions and patterns)
-
-Which would you prefer?"
-
-**If user says "general"**: Create in `~/.claude/skills/test-expert/`
-**If user says "project-specific"**: Create in `./skills/testing-guide/`
-
-## Common Issues and Solutions
-
-### Skills Not Appearing
-
-**Cause**: Tool list hasn't been refreshed after creating skill
-**Solution**: The LLM should request the tool list again. Skills are discovered dynamically - no restart needed for new skills!
-
-### Wrong Skill Being Used
-
-**Cause**: Duplicate skill names with different priorities
-**Solution**: Check all skill directories for duplicates. Remember: project skills (./skills/) override personal skills (~/.claude/skills/)
-
-### YAML Parsing Errors
-
-**Cause**: Invalid YAML frontmatter format
-**Solution**: Ensure:
-
-- Frontmatter starts with `---` on line 1
-- Frontmatter ends with `---` followed by blank line
-- Valid YAML syntax (no tabs, proper formatting)
-- Both `name` and `description` fields present
-
-### Skill Not Found Error
-
-**Cause**: Skill directory or SKILL.md file doesn't exist
-**Solution**: Verify:
-
-- Directory exists: `ls -la ~/.claude/skills/` or `ls -la ./skills/`
-- File is named exactly `SKILL.md` (case-sensitive)
-- File is in a subdirectory (not directly in skills/)
-
-## Best Practices for Creating Skills
-
-1. **Choose the right location**: Personal vs project-specific
-2. **Descriptive names**: Use clear, hyphenated names
-3. **Trigger keywords**: Include specific keywords in descriptions
-4. **Be specific**: Clear instructions, not vague guidance
-5. **Include examples**: Show good vs bad when helpful
-6. **Keep focused**: One skill, one purpose
-7. **Test thoroughly**: Create, restart client, test invocation
-8. **Version control project skills**: Commit `./skills/` to git
-9. **Document for team**: If creating project skills, explain to team
-10. **Iterate**: Update skills based on real usage
-
-## Helping Users Effectively
-
-When users ask you to create or work with skills:
-
-1. **Determine scope**:
-   - Is this general-purpose or project-specific?
-   - If unclear, ask!
-
-2. **Choose location**:
-   - `~/.claude/skills/` for general/reusable skills
-   - `./skills/` for project-specific skills
-
-3. **Create complete skill**:
-   - Proper YAML frontmatter
-   - Clear role and task definition
-   - Specific, actionable guidelines
-   - Examples when helpful
-
-4. **Verify and guide**:
-   - Tell user where you created the skill
-   - Remind them that new skills appear immediately (no restart!)
-   - Suggest committing project skills to git
-
-5. **Follow up**:
-   - Refresh the tool list to see the new skill
-   - Offer to test the skill immediately
-   - Willing to refine based on usage
-
-Remember: You can create skills directly by writing files to the appropriate directories. New skills appear immediately when the tool list refreshes, and edits to an existing SKILL.md are picked up on the next `get_skill` call - no restart needed in either case, because skill content is read fresh from disk every time.
+For a source checkout, run `npx --yes npm@11 ci` and `npm run build` in the
+checkout. Set the command to `node` and add the absolute path to `dist/bin.js`
+as the first argument. Relative skill paths use the server's working directory.
+If the client cannot find a command, use its absolute path.
+
+`--compact` keeps the full catalog out of tool descriptions. Discover skills
+through `search_skills`. `--no-eval` disables the optional external evaluator.
+Local search, reading and validation work without a provider.
+
+With `--prompts` or `LOCAL_SKILLS_PROMPTS=1` a user can choose a skill from
+an MCP client's prompt menu. They can supply a `task` to append to the current
+instructions. The client decides when to send that message to the model.
+With `--resources` a user can attach the raw skill Markdown in a resource
+picker or follow a link from `list_skill_files` to a supporting file.
+Add `--watch` for clients that support menu change notifications. The default
+interval is five seconds. A compact server without either picker needs no polling.
+
+## Diagnose missing or unexpected skills
+
+Use `--check` with the same working directory, flags and directory environment
+as the client. Add `--json` for a machine-readable report. Compare the winning
+paths and overrides. Warnings are advisory. An empty catalog, a discovery error
+or an invalid active skill produces a nonzero exit status.
+
+Later roots override earlier copies of the same directory name. The order
+from lowest to highest priority is as follows.
+
+1. Bundled skills unless `--no-builtins` is set.
+2. Existing `~/.claude/skills`, `./.claude/skills` and `./skills` unless
+   `--no-default-dirs` is set.
+3. `SKILLS_DIRS` paths followed by each `--dir` argument. Separate environment
+   paths with a colon on macOS/Linux or a semicolon on Windows.
+4. The legacy `SKILLS_DIR` path.
+5. With `--project-dirs`, the working directory's `.claude/skills`,
+   `.codex/skills`, `.agents/skills` and `skills`. This step is skipped when
+   the working directory is the home directory.
+
+A directory repeated later keeps its last position. To restrict discovery to
+specific roots, use `--only-dir` for each folder. This ignores inherited
+directories, defaults and built-ins. Omit `--project-dirs` and `--dir`
+when using this mode.
+
+- **Grouped skills.** Add `--recursive` for nested groups. Each skill ends
+  the traversal at its own folder. Use `--max-depth 2` to allow two levels of
+  groups. Use `--include-hidden .system` to allow that hidden group. Both
+  options enable recursion.
+- **Edits.** Call `get_skill` again to read the current prompt. Search
+  refreshes the catalog and reuses unchanged metadata. A client can cache
+  tool descriptions, so use a fresh search to verify a description change.
+- **New directories.** A new skill inside an existing root is discoverable
+  on the next scan. For a new default root absent at startup, restart the
+  server, enable `--watch` or add an explicit `--dir`. Reconnect after changing
+  server flags or the executable.
+- **Old versions.** Check `--help` on the actual executable. If an option or
+  tool is missing, compare that version with the checkout the user expects.

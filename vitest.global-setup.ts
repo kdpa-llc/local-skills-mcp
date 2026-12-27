@@ -14,40 +14,43 @@ const tscBin = path.join(
   "tsc"
 );
 
-/**
- * Most recent modification time under a directory, in milliseconds.
- */
-function newestMtimeMs(dir: string): number {
-  let newest = 0;
+/** Compare each runtime module with its output. Tests run directly from src/. */
+function needsBuild(): boolean {
+  const configTime = Math.max(
+    ...["tsconfig.json", "tsconfig.build.json"].map(
+      (name) => fs.statSync(path.join(projectRoot, name)).mtimeMs
+    )
+  );
 
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const entryPath = path.join(dir, entry.name);
-    const mtime = entry.isDirectory()
-      ? newestMtimeMs(entryPath)
-      : fs.statSync(entryPath).mtimeMs;
-
-    if (mtime > newest) {
-      newest = mtime;
-    }
-  }
-
-  return newest;
+  const sources = fs.readdirSync(srcDir, { recursive: true, encoding: "utf8" });
+  return sources.some((name) => {
+    if (!name.endsWith(".ts") || /\.(test|spec|d)\.ts$/.test(name))
+      return false;
+    const compiled = path.join(
+      projectRoot,
+      "dist",
+      name.replace(/\.ts$/, ".js")
+    );
+    const built = fs.statSync(compiled, { throwIfNoEntry: false });
+    return (
+      !built ||
+      built.mtimeMs < configTime ||
+      built.mtimeMs < fs.statSync(path.join(srcDir, name)).mtimeMs
+    );
+  });
 }
 
 /**
  * Build the project when `dist/` is missing or older than `src/`.
  *
- * The e2e suite spawns `dist/index.js` as a real subprocess, so the compiled
+ * The e2e suite spawns the compiled CLI in a subprocess, so the compiled
  * output is a test prerequisite. Building here keeps every entry point
  * (`npm test`, `test:run`, `test:e2e`, `test:coverage`) working on a fresh
  * clone instead of failing with an opaque "Server exited with code 1".
  */
 export default function setup(): void {
   const distExists = fs.existsSync(distEntry);
-  const isStale =
-    distExists && newestMtimeMs(srcDir) > fs.statSync(distEntry).mtimeMs;
-
-  if (distExists && !isStale) {
+  if (distExists && !needsBuild()) {
     return;
   }
 
@@ -57,7 +60,7 @@ export default function setup(): void {
       : "[vitest] dist/ not found — building before tests..."
   );
 
-  execFileSync(process.execPath, [tscBin], {
+  execFileSync(process.execPath, [tscBin, "-p", "tsconfig.build.json"], {
     cwd: projectRoot,
     stdio: "inherit",
   });

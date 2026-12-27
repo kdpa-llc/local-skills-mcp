@@ -1,257 +1,99 @@
-# Publishing Guide
+# Publishing guide
 
-This guide explains how to publish `local-skills-mcp` to npm and the MCP Registry using automated workflows with OIDC trusted publishing.
+Use the [Release workflow](.github/workflows/release.yml) for a normal
+release. It runs semantic-release on pushes to `main`, `next`, `beta` and
+`alpha`. A maintainer can also run it manually. Check the
+[Actions history](https://github.com/kdpa-llc/local-skills-mcp/actions)
+before retrying a run.
 
-## Overview
+## Check the package locally
 
-This package uses **npm trusted publishing with OIDC** for secure, token-less publishing via GitHub Actions. This eliminates the need to manage long-lived npm tokens while providing automatic provenance attestations.
-
-## Prerequisites
-
-### npm Account Setup
-
-1. Create an npm account at [npmjs.com](https://npmjs.com)
-2. Ensure you're a maintainer of the `local-skills-mcp` package (or create it for first publish)
-
-### Configure Trusted Publishing on npm
-
-**Important:** You must configure trusted publishing on npmjs.com BEFORE the automated workflow can publish.
-
-1. **Navigate to package settings:**
-   - Go to https://www.npmjs.com/package/local-skills-mcp/access
-   - Or: npmjs.com → Packages → local-skills-mcp → Settings → Publishing Access
-
-2. **Add Trusted Publisher:**
-   - Scroll to "Trusted publishers - Publishing automation"
-   - Click "Add a trusted publisher"
-   - Select "GitHub Actions"
-   - Fill in:
-     - **GitHub organization/user:** `kdpa-llc`
-     - **Repository:** `local-skills-mcp`
-     - **Workflow file:** `.github/workflows/publish.yml`
-     - **Environment:** Leave empty (no environment restriction)
-   - Click "Add"
-
-3. **Verify configuration:**
-   - The trusted publisher should now appear in the list
-   - Status should show as "Active"
-
-### MCP Registry Setup (Future)
-
-The MCP Registry publishing is already configured in the workflow but requires:
-
-- MCP Publisher CLI (automatically installed in workflow)
-- GitHub token (automatically provided via `secrets.GITHUB_TOKEN`)
-
-## Publishing Process
-
-### Automated Publishing (Recommended)
-
-The package automatically publishes to npm and MCP Registry when you create a GitHub release:
-
-1. **Update version:**
-
-   ```bash
-   npm version [patch|minor|major]
-   # Example: npm version patch (0.1.0 → 0.1.1)
-   ```
-
-2. **Push changes and tags:**
-
-   ```bash
-   git push origin main
-   git push origin --tags
-   ```
-
-3. **Create GitHub Release:**
-   - Go to: https://github.com/kdpa-llc/local-skills-mcp/releases/new
-   - Select the version tag (e.g., `v0.1.1`)
-   - Title: `v0.1.1` (or your version)
-   - Generate release notes or write custom notes
-   - Click "Publish release"
-
-4. **Automated workflow:**
-   - GitHub Actions automatically:
-     - Builds the project
-     - Runs tests
-     - Publishes to npm using OIDC (no token needed!)
-     - Generates provenance attestations
-     - Updates MCP Registry
-   - Monitor progress: [Actions tab](https://github.com/kdpa-llc/local-skills-mcp/actions)
-
-5. **Verify publication:**
-   - npm: https://www.npmjs.com/package/local-skills-mcp
-   - MCP Registry: Search for `io.github.kdpa-llc/local-skills-mcp`
-
-### Manual Publishing (Fallback)
-
-If automated publishing fails or for initial setup:
-
-#### Prerequisites
-
-- npm CLI v11.5.1 or later (for OIDC support)
-- npm account with publishing permissions
-
-#### Steps
-
-1. **Build and test:**
-
-   ```bash
-   npm ci
-   npm run build
-   npm test
-   ```
-
-2. **Test package locally:**
-
-   ```bash
-   # Dry run to verify package contents
-   npm pack --dry-run
-
-   # Create actual tarball for testing
-   npm pack
-
-   # Test installation
-   npm install -g ./local-skills-mcp-*.tgz
-   local-skills-mcp --help
-
-   # Cleanup
-   npm uninstall -g local-skills-mcp
-   rm local-skills-mcp-*.tgz
-   ```
-
-3. **Login to npm:**
-
-   ```bash
-   npm login
-   # Follow prompts to authenticate
-   ```
-
-4. **Publish to npm:**
-
-   ```bash
-   # With provenance attestations (recommended)
-   npm publish --provenance --access public
-
-   # Or without provenance
-   npm publish --access public
-   ```
-
-5. **Verify publication:**
-
-   ```bash
-   # Check npm
-   npm view local-skills-mcp
-
-   # Test installation
-   npm install -g local-skills-mcp
-   local-skills-mcp --help
-   ```
-
-#### MCP Registry (Manual)
-
-1. **Install MCP Publisher:**
-
-   ```bash
-   # macOS/Linux
-   curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz
-   sudo mv mcp-publisher /usr/local/bin/
-
-   # Verify
-   mcp-publisher --version
-   ```
-
-2. **Authenticate and publish:**
-
-   ```bash
-   # Login with GitHub
-   mcp-publisher login github
-
-   # Publish to registry
-   mcp-publisher publish
-   ```
-
-3. **Verify:**
-   ```bash
-   curl "https://registry.modelcontextprotocol.io/v0/servers?search=kdpa-llc/local-skills-mcp"
-   ```
-
-## Security Benefits of OIDC Publishing
-
-✅ **No long-lived tokens:** No npm tokens stored in GitHub secrets
-✅ **Short-lived credentials:** Each publish uses temporary, workflow-specific credentials
-✅ **Cannot be exfiltrated:** Credentials are tied to specific workflow context
-✅ **Automatic provenance:** Supply chain verification built-in
-✅ **Audit trail:** Complete publish history in GitHub Actions
-
-## Troubleshooting
-
-### "Failed to authenticate" during automated publish
-
-**Cause:** Trusted publisher not configured on npmjs.com
-**Solution:** Follow [Configure Trusted Publishing](#configure-trusted-publishing-on-npm) section above
-
-### "npm CLI version too old"
-
-**Cause:** npm CLI version < 11.5.1
-**Solution:** Update npm in workflow (already configured) or locally:
+Use a current Node 22 or 24 release with npm 11. From a clean checkout, run
 
 ```bash
-npm install -g npm@latest
+npm ci
+npm run verify
+npm run --silent generate:server-json -- --stdout
+npm run verify:package
 ```
 
-### Workflow runs but publish step fails
+These commands leave publication to the workflows. The manifest preview
+reads the current `package.json`. A release can prepare a newer version later.
+Follow the [installed package test](scripts/README.md#smoke-packagemjs) to
+check the tarball in a fresh project outside this repository.
 
-1. **Check GitHub Actions logs:**
-   - Go to [Actions tab](https://github.com/kdpa-llc/local-skills-mcp/actions)
-   - Click on failed run
-   - Expand "Publish to npm" step
+Before a release, check that the package includes the CLI, library, type
+declarations, skill documents and setup guides. Review the staged files in
+`skills/` because that directory ships in the package.
 
-2. **Common issues:**
-   - Trusted publisher configuration mismatch
-   - Package version already published (bump version)
-   - npm registry temporarily unavailable
+## Choose the release path
 
-3. **Manual fallback:**
-   - Use manual publishing process above
-   - Create issue if problem persists
+| Workflow                                                         | When it runs                                | What it does                                                                                |
+| ---------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Release](.github/workflows/release.yml)                         | Push to a release branch or manual dispatch | Checks the release credentials and dependencies, tests the build and runs semantic-release. |
+| [Publish to npm and MCP Registry](.github/workflows/publish.yml) | GitHub release creation or manual dispatch  | Checks the npm version, publishes a missing stable version, then calls the MCP publisher.   |
 
-### Package published but MCP Registry fails
+Release normally publishes to npm before it creates the GitHub release.
+Publish checks the public npm version history. When the exact version and
+manifest fields match, it skips the npm upload and continues to the MCP
+Registry. A mismatched release tag, conflicting metadata or failed lookup
+stops the job. Publish a missing prerelease through Release so it uses the
+right distribution tag.
 
-**Note:** MCP Registry publishing depends on successful npm publish.
+### Version and release notes
 
-1. **Verify npm package:** Check https://www.npmjs.com/package/local-skills-mcp
-2. **Check MCP Publisher logs** in GitHub Actions
-3. **Manual MCP publish:** Use fallback process above
+[The release configuration](.releaserc.json) defines the commit rules,
+publishing plugins and prerelease branches. Use the
+[commit conventions](CONTRIBUTING.md) in changes intended for release.
+Semantic-release calculates the version and prepares the changelog and package
+files. Leave the version, tag and GitHub release to that workflow.
 
-## Version Management
+### Publisher configuration
 
-This project follows [Semantic Versioning](https://semver.org/):
+The Release job expects a repository release credential and checks it before
+checkout. It can use the npm credentials available to the job. The separate
+Publish job requests an OIDC identity and has no npm token step. For trusted
+publishing, check the owner, repository and **workflow that actually runs the
+npm publish step** in the npm package settings. The workflow files alone do
+not establish the account's configuration.
 
-- **MAJOR** (1.0.0): Breaking changes
-- **MINOR** (0.1.0): New features, backward compatible
-- **PATCH** (0.0.1): Bug fixes, backward compatible
+Consult the [npm trusted publishing guide](https://docs.npmjs.com/trusted-publishers)
+and the [MCP Registry publishing guide](https://github.com/modelcontextprotocol/registry/blob/main/docs/guides/publishing/publish-server.md)
+for the external service setup. Keep credentials out of manifests, logs and
+issues.
 
-Use npm version commands:
+## Verify the release
+
+1. Check the workflow summary and the [GitHub release](https://github.com/kdpa-llc/local-skills-mcp/releases).
+2. Compare the exact release version on [npm](https://www.npmjs.com/package/local-skills-mcp)
+   with the one used for the tag. For a prerelease, check the intended channel.
+3. Look up the `mcpName` from the released `package.json` in the registry.
+   The name in this checkout is `io.github.rkdpa/local-skills-mcp`. Check
+   the registry package identifier, version and stdio transport.
+
+## Recover a registry update
+
+If npm succeeded but the registry step failed, first check that the registry
+entry is missing. Retry the failed Publish job for the same release. The npm
+check runs again and skips an existing version with matching metadata.
+
+For a manual recovery, check out the exact release and compare its package
+metadata to the published version. From that checkout, run the following local
+checks.
 
 ```bash
-npm version patch  # 0.1.0 → 0.1.1 (bug fixes)
-npm version minor  # 0.1.0 → 0.2.0 (new features)
-npm version major  # 0.1.0 → 1.0.0 (breaking changes)
+npm run --silent generate:server-json -- --stdout
+npm run generate:server-json
 ```
 
-## Resources
+The second command writes `server.json` at the repository root. Both workflows
+use this same generator. Check the server name, description, version and
+npm identifier. A maintainer with registry access can then use the MCP
+publisher from that directory to publish just the missing registry entry.
+Confirm the version in the registry before retrying. The generated file is
+ignored by Git.
 
-- [npm Trusted Publishing Documentation](https://docs.npmjs.com/trusted-publishers)
-- [npm Trusted Publishing Announcement](https://github.blog/changelog/2025-07-31-npm-trusted-publishing-with-oidc-is-generally-available/)
-- [GitHub Actions Publishing Guide](https://docs.github.com/en/actions/publishing-packages/publishing-nodejs-packages)
-- [MCP Registry Publishing Guide](https://github.com/modelcontextprotocol/registry/blob/main/docs/guides/publishing/publish-server.md)
-- [Provenance Attestations](https://docs.npmjs.com/generating-provenance-statements)
-
-## Support
-
-For publishing issues:
-
-- Check [GitHub Discussions](https://github.com/kdpa-llc/local-skills-mcp/discussions)
-- Open an [issue](https://github.com/kdpa-llc/local-skills-mcp/issues)
-- Contact maintainers
+If a job failed before publishing, inspect the first failed step. For an
+authentication failure, verify the appropriate account settings and workflow
+permissions. For a build or package failure, reproduce it with `npm run verify`
+and the installed package test before requesting a retry.

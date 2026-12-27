@@ -1,8 +1,14 @@
-import fs from "fs/promises";
-import YAML from "yaml";
+import {
+  parseSkillDocument,
+  readSkillPrefix,
+  type SkillDocument,
+} from "./skill-document.js";
 
 const RESERVED_NAMES = new Set([
   "get_skill",
+  "search_skills",
+  "get_skill_file",
+  "list_skill_files",
   "validate_skill",
   "evaluate_skill",
 ]);
@@ -13,45 +19,13 @@ export interface SkillValidationResult {
   warnings: string[];
 }
 
-interface SkillFrontmatter {
-  name?: unknown;
-  description?: unknown;
-  [key: string]: unknown;
-}
-
-function parseSkillContent(content: string): {
-  frontmatter: SkillFrontmatter;
-  body: string;
-} {
-  if (!content.startsWith("---\n")) {
-    throw new Error("SKILL.md must start with YAML frontmatter (---)");
-  }
-
-  const endDelimiterIndex = content.indexOf("\n---\n", 4);
-  if (endDelimiterIndex === -1) {
-    throw new Error("SKILL.md frontmatter must end with --- delimiter");
-  }
-
-  const frontmatterText = content.substring(4, endDelimiterIndex);
-  const parsed = YAML.parse(frontmatterText) as unknown;
-
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("SKILL.md frontmatter must be a YAML object");
-  }
-
-  return {
-    frontmatter: parsed as SkillFrontmatter,
-    body: content.substring(endDelimiterIndex + 5).trim(),
-  };
-}
-
 export function validateSkillContent(content: string): SkillValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  let parsed: { frontmatter: SkillFrontmatter; body: string };
+  let parsed: SkillDocument;
   try {
-    parsed = parseSkillContent(content);
+    parsed = parseSkillDocument(content);
   } catch (error) {
     return {
       valid: false,
@@ -125,7 +99,7 @@ export async function validateSkillFile(
   skillFilePath: string
 ): Promise<SkillValidationResult> {
   try {
-    const content = await fs.readFile(skillFilePath, "utf8");
+    const content = await readSkillPrefix(skillFilePath, "validation");
     return validateSkillContent(content);
   } catch (error) {
     const err = error as NodeJS.ErrnoException;

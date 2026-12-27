@@ -1,706 +1,222 @@
-# Architecture Documentation
+# Architecture
 
-This document provides a comprehensive overview of the local-skills-mcp system architecture, including system design, component interactions, data flow, and key implementation details.
-
-## Table of Contents
-
-- [System Overview](#system-overview)
-- [Architecture Diagrams](#architecture-diagrams)
-  - [High-Level System Architecture](#high-level-system-architecture)
-  - [MCP Protocol Flow](#mcp-protocol-flow)
-  - [Directory Aggregation Strategy](#directory-aggregation-strategy)
-  - [Skill Loading Sequence](#skill-loading-sequence)
-  - [Caching Mechanism](#caching-mechanism)
-  - [Error Handling Flow](#error-handling-flow)
-- [Component Details](#component-details)
-- [Design Decisions](#design-decisions)
-- [Performance Considerations](#performance-considerations)
-
----
-
-## System Overview
-
-local-skills-mcp is an MCP (Model Context Protocol) server that provides AI assistants with access to skill prompts stored on the local filesystem. The system is designed around three core principles:
-
-1. **Lazy Loading**: Only skill names are initially visible; full content loads on-demand
-2. **Directory Aggregation**: Multiple skill directories can be monitored simultaneously
-3. **Caching**: Loaded skills are cached to minimize file I/O
-
-The server acts as a bridge between MCP clients (like Claude Desktop) and the local filesystem, discovering and serving skills from multiple configured directories.
-
----
-
-## Architecture Diagrams
-
-### High-Level System Architecture
-
-This diagram shows the overall system components and their relationships.
+Local Skills MCP runs as a Node.js process. It serves Markdown skills and
+reference files from configured directories over MCP stdio. The same discovery
+and validation functions power the offline CLI. The executable loads the
+server and SDK only when starting a stdio session.
 
 ```mermaid
-graph TB
-    subgraph "MCP Client (Claude Desktop, Cline, etc.)"
-        Client[MCP Client]
-    end
-
-    subgraph "local-skills-mcp Server"
-        Server[LocalSkillsServer]
-        Loader[SkillLoader]
-        Cache[Skill Cache]
-        Registry[Skill Registry]
-    end
-
-    subgraph "Filesystem"
-        Dir1["~/.claude/skills/"]
-        Dir2["{cwd}/.claude/skills/"]
-        Dir3["{cwd}/skills/"]
-        DirN["$SKILLS_DIR/"]
-    end
-
-    Client <-->|"MCP Protocol\n(stdio)"| Server
-    Server -->|manages| Loader
-    Loader -->|maintains| Cache
-    Loader -->|maintains| Registry
-    Loader -->|reads| Dir1
-    Loader -->|reads| Dir2
-    Loader -->|reads| Dir3
-    Loader -->|reads| DirN
-
-    style Client fill:#e1f5ff
-    style Server fill:#fff4e1
-    style Loader fill:#fff4e1
-    style Cache fill:#f0f0f0
-    style Registry fill:#f0f0f0
+flowchart LR
+    Client[MCP client] <-->|stdio| Server[LocalSkillsServer]
+    CLI[CLI flags and environment] --> Server
+    CLI --> Check[Catalog check]
+    CLI -->|list, search, files, show| Loader
+    Server -. optional .-> Watch[Menu change notifications]
+    Watch --> Loader
+    Server --> Loader[SkillLoader]
+    Loader --> Scan[Discovery]
+    Check --> Scan
+    Check --> Validate[Validator]
+    Server --> Validate
+    Loader --> Parse[Document reader]
+    Validate --> Parse
+    Loader --> Search[Search and paging]
+    Loader --> Files[Reference files]
+    Server -. optional .-> Eval[Python evaluation runner]
+    Scan --> Disk[(Local files)]
+    Parse --> Disk
+    Files --> Disk
 ```
 
-**Key Components:**
+## Components
 
-- **MCP Client**: Any MCP-compatible client (Claude Desktop, Cline, custom agents)
-- **LocalSkillsServer**: Main server handling MCP protocol communication
-- **SkillLoader**: Core logic for discovering and loading skills
-- **Skill Cache**: In-memory cache of loaded skill content
-- **Skill Registry**: Lightweight index of available skills
-- **Filesystem**: Multiple directories containing skill definitions
+| Source                                                        | Responsibility                                                                    |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [bin.ts](../src/bin.ts) and [cli-main.ts](../src/cli-main.ts) | npm entry point and one-shot command dispatch                                     |
+| [catalog-watch.ts](../src/catalog-watch.ts)                   | Opt-in menu polling and change notifications                                      |
+| [skill-name.ts](../src/skill-name.ts)                         | Shared directory name validation                                                  |
+| [index.ts](../src/index.ts)                                   | Package exports, stdio lifecycle, argument checks and MCP responses               |
+| [tool-definitions.ts](../src/tool-definitions.ts)             | MCP tool descriptions, annotations, input and output schemas                      |
+| [mcp-catalog.ts](../src/mcp-catalog.ts)                       | Shared metadata pages and menu cursors                                            |
+| [skill-resources.ts](../src/skill-resources.ts)               | Opt-in document picker, resource links and checked reads                          |
+| [skill-prompts.ts](../src/skill-prompts.ts)                   | Optional prompt menu, continuation cursors and user messages                      |
+| [cli.ts](../src/cli.ts)                                       | Flags, environment variables, home expansion and root precedence                  |
+| [skill-loader.ts](../src/skill-loader.ts)                     | Registry ownership, lookup, refresh and metadata reuse                            |
+| [skill-discovery.ts](../src/skill-discovery.ts)               | Bounded filesystem work, group traversal, duplicate resolution and file revisions |
+| [skill-document.ts](../src/skill-document.ts)                 | YAML delimiters, metadata-only reads and prompt loading                           |
+| [skill-search.ts](../src/skill-search.ts)                     | Unicode matching, ranking and excerpts                                            |
+| [pagination.ts](../src/pagination.ts)                         | Shared limits and continuation offsets                                            |
+| [skill-files.ts](../src/skill-files.ts)                       | Relative path handling, directory listings and bounded text reads                 |
+| [skill-validator.ts](../src/skill-validator.ts)               | Authoring errors and warnings                                                     |
+| [skill-check.ts](../src/skill-check.ts)                       | Whole-catalog diagnostics and text reporting                                      |
+| [eval-runner.ts](../src/eval-runner.ts)                       | Optional evaluation prerequisites, inputs and subprocess output                   |
 
----
-
-### MCP Protocol Flow
-
-This sequence diagram shows how the MCP protocol communication works between client and server.
+## Request flow
 
 ```mermaid
 sequenceDiagram
-    participant Client as MCP Client
-    participant Server as LocalSkillsServer
-    participant Loader as SkillLoader
-    participant FS as Filesystem
-
-    Note over Client,FS: Server Initialization
-    Client->>Server: Connect (stdio)
-    Server->>Loader: new SkillLoader(paths)
-    Server-->>Client: Connected
-
-    Note over Client,FS: Tool Discovery
-    Client->>Server: ListTools Request
-    Server->>Loader: discoverSkills()
-    Loader->>FS: Scan directories
-    FS-->>Loader: Skill directories
-    Loader-->>Server: ['skill1', 'skill2', ...]
-    Server-->>Client: Tools: [get_skill, validate_skill,<br/>evaluate_skill] + available skills list
-
-    Note over Client,FS: Skill Invocation
-    Client->>Server: CallTool: get_skill<br/>{skill_name: 'code-reviewer'}
-    Server->>Server: Validate skill_name<br/>(single directory name)
-    Server->>Loader: loadSkill('code-reviewer')
-
-    alt Name known to registry
-        Loader->>FS: Read SKILL.md
-    else Name unknown
-        Loader->>FS: Rescan directories, then read
-        Note right of Loader: Clients need not call ListTools first,<br/>and skills may appear after the last scan
+    participant C as Client
+    participant S as Server
+    participant L as Loader
+    participant D as Disk
+    C->>S: tools/list
+    alt Compact mode
+        S-->>C: Static tool descriptions
+    else Full mode
+        S->>L: listSkillDescriptions()
+        L->>D: Scan roots and read missing or changed headers
+        L-->>S: Names and descriptions
+        S-->>C: Tools with current catalog
     end
-
-    FS-->>Loader: File content
-    Loader->>Loader: Parse YAML frontmatter
-    Loader->>Loader: Validate metadata
-    Loader-->>Server: Loaded Skill
-
-    Server->>Server: Format response
-    Server-->>Client: Skill content + metadata
+    C->>S: search_skills(query, limit, offset)
+    S->>L: searchSkillsPage()
+    L->>D: Refresh discovery and needed headers
+    L-->>S: Page of ranked results
+    S-->>C: Text plus structuredContent
+    C->>S: get_skill(skill_name)
+    S->>L: loadSkill(name)
+    L->>D: Resolve and read current SKILL.md
+    L-->>S: Title, description, prompt and paths
+    S-->>C: Markdown instructions
 ```
 
-**Protocol Phases:**
-
-1. **Initialization**: Client connects to server via stdio
-2. **Tool Discovery**: Client requests available tools, server responds with skill list
-3. **Skill Invocation**: Client requests specific skill, server loads and returns it
-
-**No content caching.** Skills are read fresh from disk on every request so that
-edits to a SKILL.md take effect without restarting the server. Only the
-_registry_ — the map of skill name to directory — is held in memory, and an
-unknown name rebuilds it before the lookup is treated as a miss.
-
----
-
-### Directory Aggregation Strategy
-
-This diagram illustrates how skills from multiple directories are discovered and prioritized.
-
-```mermaid
-flowchart TD
-    Start([Server Start]) --> GetDirs[getAllSkillsDirectories]
-
-    GetDirs --> Check1{~/.claude/skills<br/>exists?}
-    Check1 -->|Yes| Add1[Add to list]
-    Check1 -->|No| Check2
-    Add1 --> Check2
-
-    Check2{".claude/skills<br/>in cwd exists?"}
-    Check2 -->|Yes| Add2[Add to list]
-    Check2 -->|No| Check3
-    Add2 --> Check3
-
-    Check3{"skills/ in cwd<br/>exists?"}
-    Check3 -->|Yes| Add3[Add to list]
-    Check3 -->|No| Check4
-    Add3 --> Check4
-
-    Check4{"SKILLS_DIR<br/>env set?"}
-    Check4 -->|Yes| Add4[Add to list]
-    Check4 -->|No| CheckEmpty
-    Add4 --> CheckEmpty
-
-    CheckEmpty{List empty?}
-    CheckEmpty -->|Yes| AddDefault[Add default: ./skills]
-    CheckEmpty -->|No| Discover
-    AddDefault --> Discover
-
-    Discover[Scan all directories] --> Build[Build skill registry]
-    Build --> Priority[Apply priority:<br/>Later dirs override earlier]
-    Priority --> Result([Final skill list])
-
-    style Start fill:#e1f5ff
-    style Result fill:#e1f5ff
-    style Priority fill:#fff4e1
-```
-
-**Priority Rules:**
-
-- Directories are scanned in order: `~/.claude/skills`, `.claude/skills`, `./skills`, `$SKILLS_DIR`
-- For duplicate skill names, **later directories take precedence**
-- This allows per-project skill overrides
-- At least one directory is always included (default: `./skills`)
-
-**Example:**
-
-```
-~/.claude/skills/code-reviewer/     ← Lower priority
-  SKILL.md (name: "Basic Reviewer")
-
-./skills/code-reviewer/             ← Higher priority (overrides)
-  SKILL.md (name: "Advanced Reviewer")
-
-Result: "Advanced Reviewer" is used
-```
-
----
-
-### Skill Loading Sequence
-
-Detailed flow of loading a skill, including caching and error handling.
-
-```mermaid
-flowchart TD
-    Start([loadSkill called]) --> CheckCache{Skill in cache?}
-
-    CheckCache -->|Yes| ReturnCached[Return cached skill]
-    ReturnCached --> End([Return Skill])
-
-    CheckCache -->|No| CheckRegistry{Skill in registry?}
-    CheckRegistry -->|No| Error1[Throw: Skill not found]
-
-    CheckRegistry -->|Yes| ReadFile[Read SKILL.md file]
-    ReadFile --> CheckStart{Starts with '---'?}
-
-    CheckStart -->|No| Error2[Throw: Invalid format]
-    CheckStart -->|Yes| FindEnd{Find closing '---'?}
-
-    FindEnd -->|No| Error3[Throw: Invalid frontmatter]
-    FindEnd -->|Yes| ParseYAML[Parse YAML frontmatter]
-
-    ParseYAML --> ValidateName{Has 'name' field?}
-    ValidateName -->|No| Error4[Throw: Missing name]
-
-    ValidateName -->|Yes| ValidateDesc{Has 'description'?}
-    ValidateDesc -->|No| Error5[Throw: Missing description]
-
-    ValidateDesc -->|Yes| ExtractContent[Extract content after frontmatter]
-    ExtractContent --> BuildSkill[Build Skill object]
-    BuildSkill --> AddCache[Add to cache]
-    AddCache --> End
-
-    style Start fill:#e1f5ff
-    style End fill:#e1f5ff
-    style Error1 fill:#ffe1e1
-    style Error2 fill:#ffe1e1
-    style Error3 fill:#ffe1e1
-    style Error4 fill:#ffe1e1
-    style Error5 fill:#ffe1e1
-```
-
-**Validation Requirements:**
-
-1. File must start with `---\n`
-2. Frontmatter must end with `\n---\n`
-3. YAML must contain `name` field
-4. YAML must contain `description` field
-5. Content exists after frontmatter
-
----
-
-### Caching Mechanism
-
-How the caching system works to optimize performance.
-
-```mermaid
-graph TB
-    subgraph "First Request"
-        Req1[Request skill 'A'] --> Check1{In cache?}
-        Check1 -->|No| Load1[Load from disk]
-        Load1 --> Parse1[Parse YAML]
-        Parse1 --> Cache1[Store in cache]
-        Cache1 --> Return1[Return skill]
-    end
-
-    subgraph "Subsequent Requests"
-        Req2[Request skill 'A'] --> Check2{In cache?}
-        Check2 -->|Yes| Return2[Return from cache]
-    end
-
-    subgraph "Cache Structure"
-        CacheMap[Map<string, Skill>]
-        CacheMap --> Entry1["'code-reviewer' → Skill"]
-        CacheMap --> Entry2["'test-generator' → Skill"]
-        CacheMap --> Entry3["'refactoring' → Skill"]
-    end
-
-    style Load1 fill:#ffe1e1
-    style Return2 fill:#e1ffe1
-    style CacheMap fill:#f0f0f0
-```
-
-**Cache Characteristics:**
-
-- **Type**: In-memory Map<string, Skill>
-- **Lifetime**: Process lifetime (cleared on server restart)
-- **Invalidation**: No automatic invalidation (requires restart)
-- **Key**: Skill name (string)
-- **Value**: Complete Skill object with content
-
-**Performance Impact:**
-
-- First load: ~1-5ms (disk I/O + parsing)
-- Cached load: ~0.01ms (memory lookup)
-- 100-500x speedup for repeated access
-
----
-
-### Error Handling Flow
-
-How errors are caught and reported throughout the system.
-
-```mermaid
-flowchart TD
-    Start([Operation Starts]) --> Try{Try Block}
-
-    Try -->|Success| Return[Return result]
-    Return --> End([Operation Complete])
-
-    Try -->|Error| CatchBlock[Catch Error]
-    CatchBlock --> CheckType{Error Type?}
-
-    CheckType -->|ENOENT| HandleNotFound[Directory/file not found]
-    CheckType -->|Parse Error| HandleParse[Invalid YAML/format]
-    CheckType -->|Validation| HandleValidation[Missing required fields]
-    CheckType -->|Other| HandleGeneric[Generic error]
-
-    HandleNotFound --> Log1[Log to console.error]
-    HandleParse --> Log2[Log to console.error]
-    HandleValidation --> Throw1[Throw with context]
-    HandleGeneric --> Log3[Log to console.error]
-
-    Log1 --> Continue{Can continue?}
-    Log2 --> Throw2[Throw with message]
-    Log3 --> Throw3[Throw with message]
-
-    Continue -->|Yes| Graceful[Continue with partial results]
-    Continue -->|No| Fail[Operation fails]
-
-    Graceful --> End
-    Throw1 --> ClientError[Error to client]
-    Throw2 --> ClientError
-    Throw3 --> ClientError
-    Fail --> ClientError
-    ClientError --> EndError([Error Response])
-
-    style End fill:#e1ffe1
-    style EndError fill:#ffe1e1
-```
-
-**Error Categories:**
-
-1. **Recoverable Errors** (logged, operation continues):
-   - Directory doesn't exist during discovery
-   - Individual skill has malformed SKILL.md
-   - Permission issues on specific files
-
-2. **Non-Recoverable Errors** (thrown to client):
-   - Requested skill not found
-   - Invalid SKILL.md format for requested skill
-   - Missing required YAML fields
-   - File read failures
-
-**Error Reporting:**
-
-- Server errors logged to stderr
-- Client receives error in MCP response format
-- Error messages include context and suggestions
-
----
-
-## Component Details
-
-### LocalSkillsServer
-
-**Responsibilities:**
-
-- Initialize and manage MCP server
-- Handle MCP protocol requests
-- Coordinate with SkillLoader
-- Format responses for clients
-- Handle graceful shutdown
-
-**Key Methods:**
-
-- `setupHandlers()`: Register MCP request handlers
-- `setupErrorHandling()`: Configure error handlers and signals
-- `handleGetSkill()`: Process get_skill tool calls
-- `handleValidateSkill()`: Process validate_skill tool calls
-- `handleEvaluateSkill()`: Process evaluate_skill tool calls
-- `run()`: Start server and connect transport
-
-**State:**
-
-- `server`: MCP Server instance
-- `skillLoader`: SkillLoader instance
-- `skillsDirs`: Directories this instance serves. Defaults to
-  `getAllSkillsDirectories()`; the constructor accepts an explicit list, which
-  is how tests stay independent of the host's `~/.claude/skills`.
-
-### SkillLoader
-
-**Responsibilities:**
-
-- Discover skills across multiple directories
-- Load and parse SKILL.md files
-- Maintain skill cache and registry
-- Validate skill format and metadata
-
-**Key Methods:**
-
-- `discoverSkills()`: Scan directories and build registry
-- `loadSkill()`: Load specific skill with caching
-- `parseSkillFile()`: Parse YAML frontmatter and content
-- `getSkillMetadata()`: Get metadata without full content
-- `getSkillsPaths()`: Return configured directories
-
-**State:**
-
-- `skillsPaths`: Array of directory paths
-- `skillCache`: Map of loaded skills
-- `skillRegistry`: Map of skill locations
-
-### Data Flow
-
-```
-Client Request
-    ↓
-MCP Protocol (stdio)
-    ↓
-LocalSkillsServer
-    ↓
-Request Handler
-    ↓
-SkillLoader.loadSkill()
-    ↓
-Cache Check → [Hit: Return] [Miss: Continue]
-    ↓
-Filesystem Read
-    ↓
-YAML Parse + Validate
-    ↓
-Cache Store
-    ↓
-Return to Server
-    ↓
-Format Response
-    ↓
-MCP Protocol (stdio)
-    ↓
-Client Response
-```
-
----
-
-## Design Decisions
-
-### 1. Lazy Loading
-
-**Decision**: Load skill content only when requested, not at startup.
-
-**Rationale:**
-
-- Reduces initial server startup time
-- Minimizes memory usage for unused skills
-- Allows quick tool listing without I/O delay
-- Scales better with large skill libraries
-
-**Trade-offs:**
-
-- First access to a skill has slight delay
-- Can't detect malformed skills until accessed
-
-### 2. Directory Aggregation
-
-**Decision**: Support multiple skill directories with priority override.
-
-**Rationale:**
-
-- Enables global skills shared across projects
-- Allows per-project skill customization
-- Supports multiple team skill repositories
-- Maintains compatibility with Claude's `.claude/skills` convention
-
-**Trade-offs:**
-
-- More complex directory scanning logic
-- Potential for confusion about which skill version is active
-
-### 3. YAML Frontmatter
-
-**Decision**: Use YAML frontmatter in Markdown files for metadata.
-
-**Rationale:**
-
-- Human-readable and editable
-- Standard pattern (Jekyll, Hugo, etc.)
-- Separates metadata from content
-- Easy to parse with existing libraries
-
-**Trade-offs:**
-
-- Requires strict format validation
-- More complex parsing than pure JSON
-
-### 4. In-Memory Caching
-
-**Decision**: Cache loaded skills in memory without TTL or invalidation.
-
-**Rationale:**
-
-- Simple implementation
-- Maximum performance for repeated access
-- Skills rarely change during server runtime
-- Process restarts are quick and easy
-
-**Trade-offs:**
-
-- Requires server restart to pick up skill changes
-- Memory grows with number of accessed skills
-- No automatic cache invalidation
-
-### 5. Stdio Transport
-
-**Decision**: Use stdio for MCP communication (not HTTP or WebSocket).
-
-**Rationale:**
-
-- Standard MCP pattern for local servers
-- Simple process communication
-- No port conflicts or firewall issues
-- Built-in backpressure handling
-
-**Trade-offs:**
-
-- Can't be accessed remotely
-- Single client per server instance
-- Debugging is harder (stdio is used for protocol)
-
----
-
-## Performance Considerations
-
-### Bottlenecks
-
-1. **Filesystem I/O**: Reading SKILL.md files
-   - Mitigated by caching
-   - Typically 1-5ms per file
-
-2. **Directory Scanning**: Initial discovery across multiple directories
-   - Happens once per ListTools request
-   - Typically 10-50ms for reasonable skill counts
-
-3. **YAML Parsing**: Parsing frontmatter
-   - Minimal overhead (< 1ms)
-   - Cached after first load
-
-### Optimization Strategies
-
-1. **Caching**: Loaded skills cached indefinitely
-2. **Lazy Loading**: Skills loaded on-demand
-3. **Registry**: Lightweight registry for fast existence checks
-4. **Async I/O**: All file operations use async/await
-
-### Scalability
-
-**Tested Limits:**
-
-- 100+ skills per directory: ✓ Fast
-- 1000+ skills per directory: ✓ Acceptable (~100-200ms discovery)
-- Multiple directories: ✓ Linear scaling
-
-**Memory Usage:**
-
-- Server baseline: ~20-30 MB
-- Per cached skill: ~1-10 KB (depending on content size)
-- Expected total: < 100 MB for typical usage
-
-### Monitoring
-
-To monitor performance:
-
-```bash
-# Server logs to stderr
-node dist/index.js 2> server.log
-
-# Check startup time and directory scanning
-grep "running on stdio" server.log
-
-# Time individual requests (add timing logs if needed)
-```
-
----
-
-## Extension Points
-
-### Adding New Features
-
-1. **Watch Mode**: Auto-reload skills on file changes
-   - Add fs.watch() to SkillLoader
-   - Invalidate cache on changes
-   - Notify clients of updates (requires MCP capability)
-
-2. **Skill Validation**: Pre-validate all skills at startup
-   - Add `validateAllSkills()` method
-   - Report issues to stderr
-   - Optional strict mode
-
-3. **Skill Metadata**: Extended metadata (tags, categories, etc.)
-   - Extend SkillMetadata interface
-   - Update YAML schema
-   - Add filtering capabilities
-
-4. **Remote Skills**: Support HTTP URLs for skills
-   - Add URL parsing to SkillLoader
-   - Implement HTTP fetching with caching
-   - Handle authentication if needed
-
----
-
-## Security Considerations
-
-### Current Security Model
-
-1. **Filesystem Access**: Reads are confined to the configured skill directories.
-2. **Input Validation**: `skill_name` must be a single directory name — values
-   containing `/`, `\`, or a null byte, and the relative references `.` and
-   `..`, are rejected before any path is built.
-3. **Registry-gated lookups**: All three tools resolve a skill through the
-   registry built by `discoverSkills()`, so a name can only ever reach a
-   directory that discovery actually found. There is one lookup path, not one
-   per tool.
-
-### What is _not_ read-only
-
-`get_skill` and `validate_skill` only read. `evaluate_skill` does neither:
-
-- It **spawns a Python subprocess** (`run_loop.py` from the vendored
-  `anthropic-skills` submodule) and inherits the current environment.
-- Its optimizer **writes to SKILL.md** in the skill directory it is given.
-- It requires an authenticated Claude CLI and makes model calls.
-
-Treat `evaluate_skill` as a development tool, not something to expose to
-untrusted callers. If that matters for a deployment, do not ship the submodule
-— `checkEvaluatePrerequisites()` reports the tool as unavailable when
-`run_loop.py` is absent, and the other two tools continue to work.
-
-### Potential Risks
-
-1. **Path Traversal**: Mitigated by the name validation and registry gating
-   above. Note this was a real defect: before it was fixed, `validate_skill`
-   and `evaluate_skill` built paths directly from caller input and could reach
-   a `SKILL.md` outside every configured directory.
-2. **Prompt injection**: The realistic adversary for a local stdio server is
-   the calling model, not a remote attacker — and a skills server is exactly
-   the kind of tool that gets pointed at untrusted content.
-3. **Symlinked skill directories**: Skipped by discovery, so they are not
-   reachable through any tool. A symlinked `SKILL.md` _inside_ a real skill
-   directory is followed, which is what makes the common dotfiles setup work.
-4. **Sensitive Data in Skills**: User responsibility to not store secrets
-5. **Malicious YAML**: YAML library may have parsing vulnerabilities (use trusted sources)
-
-### Best Practices
-
-1. Only add trusted directories to skill paths
-2. Don't store secrets or credentials in SKILL.md files
-3. Review skill content before adding to directories
-4. Use file permissions to restrict access to skill directories
-
----
-
-## Future Architecture Improvements
-
-1. **Plugin System**: Allow custom skill loaders (database, API, etc.)
-2. **Skill Versioning**: Track and manage skill versions
-3. **Dependency Management**: Skills that reference other skills
-4. **Skill Templates**: Generate skills from templates
-5. **CLI Tools**: Utilities for skill management and testing
-
----
-
-## Diagram Conventions
-
-All diagrams in this document use Mermaid syntax and follow these conventions:
-
-- **Blue boxes**: External systems or endpoints
-- **Yellow boxes**: Core server components
-- **Gray boxes**: Data structures or storage
-- **Green paths**: Success flows
-- **Red paths/boxes**: Error conditions
-- **Arrows**: Data/control flow direction
-
----
-
-## References
-
-- [MCP Protocol Specification](https://modelcontextprotocol.io/)
-- [YAML Specification](https://yaml.org/)
-- [TypeScript Documentation](https://www.typescriptlang.org/)
-- [Node.js File System API](https://nodejs.org/api/fs.html)
-
----
-
-## Document Version
-
-- **Version**: 1.0
-- **Last Updated**: 2025-11-05
-- **Covers**: local-skills-mcp v0.1.0
+With `--prompts` a client can also call `prompts/list`, which uses the same
+paged catalog as an unfiltered search. `prompts/get` loads the current skill
+and appends an optional task. Both operations respect root precedence.
+
+With `--resources`, `resources/list` also uses paged metadata. Resource URIs
+carry the logical skill name and percent-encoded path segments. These are
+validated before resolution so a URL parser cannot remove a traversal segment.
+`resources/read` uses the same checked file handle as `get_skill_file` and
+rejects files too large for one page. `list_skill_files` can return supporting
+file links without opening them. Template completion uses `discoverSkills`
+to suggest matching directory names without loading the documents. Flat scans
+skip unrelated names before probing for a manifest. Recursive scans filter
+after discovery so a group name cannot hide a matching child.
+
+Clients may skip listing and call tools directly. The loader resolves a cold
+name through discovery. Validation and evaluation resolve locations without
+parsing first, so a malformed document can still receive useful diagnostics.
+
+## Discovery and precedence
+
+The configured root list is fixed for the lifetime of a server. The CLI adds
+existing standard locations, explicit paths and optional project roots in
+[priority order](../README.md#directories-and-overrides). It keeps the last
+occurrence of a repeated path. `--only-dir` bypasses all other sources of
+roots. Explicit paths can be created after startup. Watching also keeps
+missing default roots in the list so a new standard folder can appear.
+
+A scan checks the direct children of each root for a regular `SKILL.md`.
+The directory name is the lookup key. A YAML title may differ. Names that
+cannot round-trip through MCP are excluded and reported by `--check`.
+With recursion enabled, directories without a skill can hold groups.
+A discovered skill is a leaf, so templates inside it cannot become extra skills.
+
+Within a directory, up to eight probes run concurrently. Results are applied
+in sorted traversal order. Later matches replace earlier ones, regardless of
+I/O completion order. The CLI checker records displaced paths while validating
+only the active copy of each skill.
+
+Directory links are supported. For each root, a scan records the shallowest
+depth at which each real group directory has been visited. A cycle cannot
+consume more work indefinitely. A shorter route to the same directory can
+still reach a skill hidden by the depth limit on a longer route.
+
+## Refresh and metadata reuse
+
+A loader maintains one completed registry and at most one full scan in flight.
+Concurrent callers can await the same scan. The new map replaces the previous
+map only after traversal completes. A search holds its own reference while
+reading metadata so another refresh cannot clear its results.
+
+Each winning entry stores its location, a revision derived from device, inode,
+size, modification time and change time, and optionally a promise for parsed
+metadata. Reuse requires the same path, root and revision. A failed metadata
+read is retried on the next request. Prompt bodies and reference contents
+are never cached. Filesystems that preserve all revision fields across an edit
+can produce a stale description. A direct load always reads the file afresh.
+
+| Operation               | Work performed                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Compact `tools/list`    | No discovery or file reads                                                                                            |
+| Default `tools/list`    | Scan and load missing or changed headers for all entries                                                              |
+| Unfiltered search       | Scan, sort and page the names before loading headers                                                                  |
+| Keyword search          | Scan and score complete metadata, then return short excerpts                                                          |
+| Direct flat lookup      | Probe exact names in priority order, starting with the last root. Fall back to a full scan for suggestions on a miss. |
+| Direct recursive lookup | Rescan so new groups and ancestor manifests take effect immediately                                                   |
+| `get_skill`             | Read the current prompt from its resolved location                                                                    |
+| `list_skill_files`      | Check links in one directory and look up ordinary file sizes for the requested page                                   |
+| `get_skill_file`        | Read a bounded UTF-8 file through a checked file handle                                                               |
+
+Direct requests in the same turn share a set of names. A pending full scan
+takes priority. Otherwise the loader indexes each flat root by its directory
+revision and checks the requested manifests again. A rename, added directory
+or removed link invalidates the index. Linked entries are checked for cycles
+on each lookup. A targeted lookup never replaces a complete catalog.
+
+Keyword searches fold case and normalize Unicode once per cached summary.
+A weak map lets that derived text expire with the summary. The scorer checks
+word boundaries around matches and skips the rest of a word after a partial
+hit. It does not retain query strings or results. `all` and `phrase` filter the
+same ranked results before paging.
+
+The header reader decodes UTF-8 in 4 KiB chunks, stopping at a complete closing
+delimiter or EOF. It accepts CRLF and an optional BOM. A limit of 64 KiB bounds
+header parsing. Search needs only metadata. Validation continues until it
+finds non-whitespace body text or reaches EOF. Full prompt loads reuse the size
+from the open file handle for documents up to 256 KiB. Larger skill documents
+use Node's chunked file reader.
+
+Run `npm run benchmark:catalog` to measure discovery, first-page browsing,
+fresh and repeated keyword search, single loads and batched lookups. See the
+[benchmark guide](../scripts/README.md#benchmark-catalogmjs) for comparisons.
+Timings vary with storage, available I/O workers and machine load.
+
+## Menu refresh
+
+The server advertises `listChanged` per enabled dynamic menu when watching.
+Polling starts after `notifications/initialized`. Each pass lists the metadata
+once and compares the tool description lines, prompt pages and resource pages.
+There is no notification for a body-only edit. A failed notification leaves
+that menu's last successful snapshot in place for a retry.
+
+The default delay between completed scans is five seconds. Polling checks
+links and new directories without allocating a watcher per file. It does
+incur filesystem work for the whole catalog, so it is opt-in. A compact server
+with both pickers disabled has no dynamic menus. The timer cannot keep the process
+alive, and transport closure and explicit shutdown both stop it.
+
+## Filesystem and process boundaries
+
+- Configure trusted roots. A skill directory symlink can point outside a root.
+  A symlinked `SKILL.md` can also establish a second directory for linked support
+  files. Treat both locations as part of the skill.
+- The file tools start with a registered skill, normalize separators and check
+  both lexical and real paths. Listings omit dot-prefixed entries and links
+  outside the allowed directories. An explicitly named dotfile can still be read.
+- Reads check the opened descriptor and recheck the target identity. They limit
+  each page to 256 KiB, seek directly to a byte offset and check the file
+  revision again after reading. A streaming UTF-8 decoder keeps an incomplete
+  final character out of a partial page. Its bytes are read again on the next
+  page. The opaque token derives from the descriptor's revision fields.
+  These checks assume trusted local directories.
+  They do not isolate concurrent hostile filesystem writers.
+- Directory listing, searching, reading and validation use local files. The
+  evaluator starts subprocesses with the server's privileges and inherited
+  environment. It can consume provider resources. `--no-eval` omits it from
+  the tool list and rejects direct invocation. The server verifies the runner
+  and inputs first, then checks Python and the CLI concurrently. Each probe has
+  a five-second timeout. Cancellation reaches both the probes and the runner.
+- The stdio server reserves stdout for MCP frames. Startup and transport
+  diagnostics go to stderr. One-shot CLI commands print results to stdout
+  without starting the transport.
+
+## Failure handling
+
+A missing root is tolerated by the server. The checker reports a missing
+explicit path and allows absent implicit project roots. Malformed metadata
+falls back to a bare directory name in discovery. Loading surfaces the error,
+and validation returns structured feedback. Tool execution failures set
+`isError` while preserving readable text. Consult the [API reference](API.md)
+for response examples and [developer guide](DEVELOPER_GUIDE.md) for tests.

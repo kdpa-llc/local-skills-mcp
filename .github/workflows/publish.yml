@@ -37,9 +37,33 @@ jobs:
         run: npm run build
 
       - name: Run tests
-        run: npm test
+        run: |
+          npm test
+          node --test scripts/package.test.mjs
+
+      - name: Generate the MCP Registry manifest from the package metadata
+        run: npm run generate:server-json
+
+      # Release runs @semantic-release/npm before creating the GitHub release.
+      # Check the exact version, including prereleases, before attempting a
+      # second publish. A registry or metadata error must stop both steps.
+      - name: Check for an existing npm publication
+        id: npm_status
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          package_name=$(node -p 'encodeURIComponent(require("./package.json").name)')
+          decision=$(
+            curl --fail --silent --show-error --retry 3 --max-time 20 \
+              "https://registry.npmjs.org/$package_name" |
+              node scripts/check-npm-version.mjs
+          )
+          printf '%s\n' "$decision" >> "$GITHUB_OUTPUT"
 
       - name: Publish to npm (with OIDC trusted publishing)
+        if: steps.npm_status.outputs.publish == 'true'
         run: npm publish --provenance --access public
         # No NODE_AUTH_TOKEN needed - uses OIDC for authentication
         # Provenance attestations are generated automatically
@@ -52,28 +76,6 @@ jobs:
           curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz
           sudo mv mcp-publisher /usr/local/bin/
           mcp-publisher --version
-
-      - name: Update server.json version
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          cat > server.json << EOF
-          {
-            "\$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
-            "name": "io.github.rkdpa/local-skills-mcp",
-            "description": "Universal MCP server for local filesystem skills with lazy loading and context-efficient discovery",
-            "version": "$VERSION",
-            "packages": [
-              {
-                "registryType": "npm",
-                "identifier": "local-skills-mcp",
-                "version": "$VERSION",
-                "transport": {
-                  "type": "stdio"
-                }
-              }
-            ]
-          }
-          EOF
 
       - name: Publish to MCP Registry
         env:

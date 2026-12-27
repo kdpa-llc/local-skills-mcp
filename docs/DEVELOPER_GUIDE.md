@@ -1,781 +1,159 @@
-# Developer Guide
+# Developer guide
 
-Welcome to the local-skills-mcp development guide! This document will help you get started with development, understand the codebase structure, and contribute effectively.
+## Run a checkout
 
-## Table of Contents
-
-- [Prerequisites](#prerequisites)
-- [Getting Started](#getting-started)
-- [Project Structure](#project-structure)
-- [Development Workflow](#development-workflow)
-- [Testing](#testing)
-- [Debugging](#debugging)
-- [Code Style](#code-style)
-- [Common Tasks](#common-tasks)
-- [Common Pitfalls](#common-pitfalls)
-- [Resources](#resources)
-
----
-
-## Prerequisites
-
-### Required Software
-
-- **Node.js**: >= 18.0.0 (LTS version recommended)
-- **npm**: >= 9.0.0 (comes with Node.js)
-- **Git**: Latest version
-- **TypeScript**: Included in dev dependencies (5.6+)
-
-### Recommended Tools
-
-- **VS Code**: With recommended extensions (see [.vscode/extensions.json](#vs-code-setup))
-- **Claude Code or Claude Desktop**: For testing the MCP server
-
-### Check Your Setup
-
-```bash
-node --version   # Should be >= 18.0.0
-npm --version    # Should be >= 9.0.0
-git --version    # Any recent version
-```
-
----
-
-## Getting Started
-
-### 1. Clone the Repository
+Use a current patch of Node.js 22 or 24 and npm 11 to match CI. A normal
+checkout includes everything needed for the server, tests and offline checks.
 
 ```bash
 git clone https://github.com/kdpa-llc/local-skills-mcp.git
 cd local-skills-mcp
-```
-
-### 2. Install Dependencies
-
-```bash
-npm install
-```
-
-This will:
-
-- Install all dependencies
-- Run the `prepare` script which builds the TypeScript code
-- Create the `dist/` directory with compiled JavaScript
-
-### 3. Build the Project
-
-```bash
+npx --yes npm@11 ci
 npm run build
-```
-
-Or use watch mode for auto-rebuild:
-
-```bash
-npm run watch
-```
-
-### 4. Run Tests
-
-```bash
-npm test           # Run all tests once
-npm run test:watch # Re-run on change
-```
-
-### 5. Try It Out
-
-Create a test skill:
-
-```bash
-mkdir -p skills/test-skill
-cat > skills/test-skill/SKILL.md << 'EOF'
----
-name: Test Skill
-description: A simple test skill for development
----
-
-# Test Skill
-
-This is a test skill for development purposes.
-EOF
-```
-
-Run the server:
-
-```bash
-node dist/index.js
-```
-
----
-
-## Project Structure
-
-```
-local-skills-mcp/
-├── src/                    # TypeScript source files
-│   ├── index.ts           # Main server and entry point
-│   ├── skill-loader.ts    # Skill discovery and loading logic
-│   ├── types.ts           # TypeScript interfaces
-│   ├── *.test.ts          # Test files
-│   ├── integration.test.ts # Integration tests
-│   └── e2e.test.ts        # End-to-end tests
-├── dist/                   # Compiled JavaScript (git-ignored)
-├── docs/                   # Documentation
-│   ├── API.md             # API reference
-│   ├── ARCHITECTURE.md    # Architecture documentation
-│   └── DEVELOPER_GUIDE.md # This file
-├── .github/               # GitHub configuration
-│   ├── workflows/         # CI/CD workflows
-│   ├── ISSUE_TEMPLATE/    # Issue templates
-│   └── CODEOWNERS         # Code ownership
-├── skills/                # Example skills (git-ignored)
-├── package.json           # Node.js package configuration
-├── tsconfig.json          # TypeScript configuration
-├── typedoc.json           # TypeDoc configuration
-└── README.md              # User-facing documentation
-```
-
-### Key Files
-
-- **src/index.ts**: Main entry point, MCP server setup, request handlers
-- **src/skill-loader.ts**: Core logic for skill discovery and loading (no content caching — see below)
-- **src/types.ts**: TypeScript interfaces for Skill and SkillMetadata
-- **package.json**: Dependencies, scripts, and package metadata
-- **tsconfig.json**: TypeScript compiler options
-
----
-
-## Development Workflow
-
-### Watch Mode (Recommended)
-
-For active development, use watch mode:
-
-```bash
-# Terminal 1: Auto-rebuild on changes
-npm run watch
-
-# Terminal 2: Run tests in watch mode
-npm run test:watch
-
-# Terminal 3: Run server for manual testing (optional)
-node dist/index.js
-```
-
-### Build & Test Cycle
-
-For single-run builds:
-
-```bash
-npm run build        # Compile TypeScript
-npm test             # Run all tests once
-npm run lint         # Check code style (if configured)
-```
-
-### Pre-Commit Checklist
-
-Before committing changes:
-
-1. ✅ Build succeeds: `npm run build`
-2. ✅ All tests pass: `npm run test:run`
-3. ✅ Type checking passes (automatic with build)
-4. ✅ Code follows style guide (see [Code Style](#code-style))
-5. ✅ Added tests for new features
-6. ✅ Updated documentation if needed
-
----
-
-## Testing
-
-### Test Structure
-
-We use **Vitest** for all testing. Tests are organized by type:
-
-- **Unit Tests**: Test individual functions/classes (`*.test.ts`)
-- **Integration Tests**: Test component interactions (`integration.test.ts`)
-- **E2E Tests**: Test full server flow (`e2e.test.ts`)
-
-### Running Tests
-
-```bash
-# All tests in watch mode (auto-reruns on changes)
+node dist/bin.js --version
+node dist/bin.js --only-dir ./skills --check
 npm test
-
-# Run all tests once
-npm run test:run
-
-# Run tests with coverage
-npm run test:coverage
-
-# Run specific test types
-npm run test:unit        # Unit tests only
-npm run test:integration # Integration tests only
-npm run test:e2e         # E2E tests only
-
-# Run with UI (browser-based test runner)
-npm run test:ui
 ```
 
-### Writing Tests
+`npm ci` installs the dependencies in [package-lock.json](../package-lock.json).
+The `prepare` script sets up Git hooks. Run the build explicitly before
+launching the server or packing a release.
 
-**Example Unit Test:**
+The catalog check prints the selected skills, source files, overrides and
+validation findings. The command above targets only the three shipped skills. Try the
+[quick start](../QUICK_START.md) for a complete skill with a reference file.
 
-```typescript
-import { describe, it, expect } from "vitest";
-import { SkillLoader } from "./skill-loader.js";
+The [optional evaluator](API.md#evaluate_skill) requires a separate submodule
+and provider setup. Tests use simulated responses and a local Node process
+for cancellation. The CLI check and catalog benchmark work locally and
+never need provider credentials.
 
-describe("SkillLoader", () => {
-  it("should discover skills in directory", async () => {
-    const loader = new SkillLoader(["./test-skills"]);
-    const skills = await loader.discoverSkills();
-
-    expect(skills).toContain("test-skill");
-  });
-});
-```
-
-**Example Integration Test:**
-
-```typescript
-import { describe, it, expect, beforeEach } from "vitest";
-import { LocalSkillsServer } from "./index.js";
-
-describe("LocalSkillsServer Integration", () => {
-  let server: LocalSkillsServer;
-
-  beforeEach(() => {
-    server = new LocalSkillsServer();
-  });
-
-  it("should handle get_skill request", async () => {
-    // Test server request handling
-  });
-});
-```
-
-### Coverage Goals
-
-- **Overall**: 95%+ coverage
-- **Statements**: 95%+
-- **Branches**: 90%+
-- **Functions**: 95%+
-- **Lines**: 95%+
-
-Check coverage:
+## Edit and run
 
 ```bash
-npm run test:coverage
-# Coverage report in coverage/index.html
+# Terminal 1
+npm run watch
+
+# Terminal 2
+npm run test:watch
 ```
 
----
+This is an ES module package. Use `.js` extensions for relative imports from
+TypeScript so emitted modules resolve directly in Node. [tsconfig.build.json](../tsconfig.build.json)
+emits runtime files and declarations into `dist/`. `npm run typecheck` also
+checks the test sources.
 
-## Debugging
-
-### VS Code Setup
-
-Create `.vscode/launch.json`:
+Point an MCP client at your built entry point. For a controlled test, start
+with one fixture directory using `--only-dir`.
 
 ```json
 {
-  "version": "0.2.0",
-  "configurations": [
-    {
-      "type": "node",
-      "request": "launch",
-      "name": "Debug Server",
-      "program": "${workspaceFolder}/dist/index.js",
-      "preLaunchTask": "npm: build",
-      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
-      "sourceMaps": true,
-      "console": "integratedTerminal"
-    },
-    {
-      "type": "node",
-      "request": "launch",
-      "name": "Debug Tests",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "test:run"],
-      "console": "integratedTerminal"
+  "mcpServers": {
+    "local-skills-dev": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/local-skills-mcp/dist/bin.js",
+        "--only-dir",
+        "/absolute/path/to/fixtures",
+        "--no-eval"
+      ]
     }
-  ]
-}
-```
-
-### Debugging Techniques
-
-#### 1. Console Logging
-
-```typescript
-// Add debug logs (stderr for MCP compatibility)
-console.error("[DEBUG] Loading skill:", skillName);
-console.error("[DEBUG] Cache size:", this.skillCache.size);
-```
-
-#### 2. VS Code Breakpoints
-
-1. Set breakpoints in TypeScript source files
-2. Press F5 or use "Debug Server" configuration
-3. Step through code with F10 (step over) or F11 (step into)
-
-#### 3. Testing with MCP Inspector
-
-Use the MCP Inspector tool to test server communication:
-
-```bash
-# Install MCP Inspector
-npm install -g @modelcontextprotocol/inspector
-
-# Run inspector
-mcp-inspector node dist/index.js
-```
-
-#### 4. Check MCP Communication
-
-When integrated with Claude, check stderr logs:
-
-```bash
-# Run with explicit stderr output
-node dist/index.js 2> server.log
-
-# In another terminal
-tail -f server.log
-```
-
-### Common Debug Scenarios
-
-**Skill not loading:**
-
-1. Check if SKILL.md exists: `ls skills/skill-name/SKILL.md`
-2. Verify YAML frontmatter format
-3. Check server logs for parse errors
-
-**MCP connection issues:**
-
-1. Verify `dist/index.js` exists and is executable
-2. Check MCP client configuration
-3. Review stdio communication in logs
-
-**Skill not picked up:**
-
-There is no content cache to clear, and no `skillCache` to inspect — those
-appeared in earlier versions of this guide but never in the code. `loadSkill()`
-re-reads SKILL.md from disk on every call, so an edit applies to the next
-request without a restart.
-
-1. Confirm the skill's directory is under one of the paths reported at startup
-2. Confirm the directory contains a `SKILL.md` (discovery skips directories
-   without one, and skips symlinked skill directories entirely)
-3. Run `validate_skill` on it — a file whose frontmatter fails to parse is
-   discovered but errors on load
-4. `discoverSkills()` does **not** need to run first; an unknown name triggers
-   a registry rescan before it is treated as a miss
-
----
-
-## Code Style
-
-### TypeScript Style Guidelines
-
-#### 1. Naming Conventions
-
-```typescript
-// Classes: PascalCase
-class SkillLoader { }
-class LocalSkillsServer { }
-
-// Interfaces: PascalCase
-interface Skill { }
-interface SkillMetadata { }
-
-// Functions: camelCase
-function getAllSkillsDirectories() { }
-async function loadSkill() { }
-
-// Variables: camelCase
-const skillName = 'test';
-let isValid = true;
-
-// Constants: UPPER_SNAKE_CASE for config
-const VERSION = '0.1.0';
-const SKILLS_DIRS = getAllSkillsDirectories();
-
-// Private members: prefix with underscore (optional)
-private _cache = new Map();
-```
-
-#### 2. Type Annotations
-
-Always use explicit types for public APIs:
-
-```typescript
-// ✅ Good: Explicit types
-async function loadSkill(skillName: string): Promise<Skill> {
-  // ...
-}
-
-// ❌ Bad: Missing types
-async function loadSkill(skillName) {
-  // ...
-}
-```
-
-#### 3. Error Handling
-
-Use descriptive error messages with context:
-
-```typescript
-// ✅ Good: Descriptive with context
-throw new Error(
-  `Skill "${skillName}" not found. Available skills: ${available.join(", ")}`
-);
-
-// ❌ Bad: Generic message
-throw new Error("Not found");
-```
-
-#### 4. Documentation
-
-Use JSDoc for all public APIs:
-
-````typescript
-/**
- * Load a specific skill by name, reading fresh from disk each time.
- *
- * @param skillName - The name of the skill to load
- * @returns Promise resolving to the complete Skill object
- * @throws {Error} If skill is not found or cannot be loaded
- *
- * @example
- * ```typescript
- * const skill = await loader.loadSkill('code-reviewer');
- * ```
- */
-async function loadSkill(skillName: string): Promise<Skill> {
-  // ...
-}
-````
-
-#### 5. Async/Await
-
-Prefer async/await over promises:
-
-```typescript
-// ✅ Good: async/await
-async function loadSkill(skillName: string): Promise<Skill> {
-  const content = await fs.readFile(path, "utf-8");
-  return parseSkill(content);
-}
-
-// ❌ Bad: Promise chains
-function loadSkill(skillName: string): Promise<Skill> {
-  return fs.readFile(path, "utf-8").then((content) => parseSkill(content));
-}
-```
-
-### Code Organization
-
-#### File Structure
-
-```typescript
-// 1. Imports (external first, then internal)
-import fs from "fs/promises";
-import path from "path";
-import { Skill } from "./types.js";
-
-// 2. Constants
-const VERSION = "0.1.0";
-
-// 3. Type definitions (if not in separate file)
-interface Config {}
-
-// 4. Functions (utility functions first)
-function helperFunction() {}
-
-// 5. Classes
-export class MainClass {}
-
-// 6. Main execution (if applicable)
-if (import.meta.url === `file://${process.argv[1]}`) {
-  // Entry point logic
-}
-```
-
-### Linting (Future)
-
-_Note: Linting configuration coming soon. Planned tools:_
-
-- ESLint with TypeScript plugin
-- Prettier for formatting
-- Pre-commit hooks with Husky
-
----
-
-## Common Tasks
-
-### Adding a New Feature
-
-1. **Create a feature branch**:
-
-   ```bash
-   git checkout -b feature/my-new-feature
-   ```
-
-2. **Write tests first** (TDD approach):
-
-   ```typescript
-   // src/my-feature.test.ts
-   describe("MyFeature", () => {
-     it("should do something", () => {
-       // Test implementation
-     });
-   });
-   ```
-
-3. **Implement the feature**:
-
-   ```typescript
-   // src/my-feature.ts
-   export function myFeature() {
-     // Implementation
-   }
-   ```
-
-4. **Add documentation**:
-   - Update API.md if public API changed
-   - Update README.md if user-facing
-   - Add JSDoc comments
-
-5. **Test thoroughly**:
-
-   ```bash
-   npm run test:run
-   npm run test:coverage
-   ```
-
-6. **Commit and push**:
-   ```bash
-   git add .
-   git commit -m "feat: add my new feature"
-   git push origin feature/my-new-feature
-   ```
-
-### Debugging a Failing Test
-
-1. **Run the specific test**:
-
-   ```bash
-   npm test -- skill-loader.test.ts
-   ```
-
-2. **Add debug output**:
-
-   ```typescript
-   it("should load skill", async () => {
-     console.log("Test data:", testData);
-     const result = await loadSkill("test");
-     console.log("Result:", result);
-     expect(result).toBeDefined();
-   });
-   ```
-
-3. **Use VS Code debugger**:
-   - Set breakpoint in test
-   - Run "Debug Tests" configuration
-   - Inspect variables
-
-### Updating Dependencies
-
-```bash
-# Check for outdated dependencies
-npm outdated
-
-# Update specific package
-npm install package-name@latest
-
-# Update all (be careful!)
-npm update
-
-# Audit security
-npm audit
-npm audit fix
-```
-
-### Generating Documentation
-
-```bash
-# Generate TypeDoc documentation
-npm run docs
-
-# View generated docs
-open docs/api/index.html  # macOS
-xdg-open docs/api/index.html  # Linux
-start docs/api/index.html  # Windows
-```
-
----
-
-## Common Pitfalls
-
-### 1. Forgetting to Build
-
-**Problem**: Changes in TypeScript not reflected in execution.
-
-**Solution**: Always build after changes:
-
-```bash
-npm run build
-# Or use watch mode
-npm run watch
-```
-
-### 2. Import Path Extensions
-
-**Problem**: TypeScript imports without .js extension fail at runtime.
-
-**Correct**:
-
-```typescript
-import { Skill } from "./types.js"; // ✅ With .js
-```
-
-**Incorrect**:
-
-```typescript
-import { Skill } from "./types"; // ❌ No extension
-```
-
-### 3. Async Error Handling
-
-**Problem**: Unhandled promise rejections.
-
-**Solution**: Always use try/catch with async:
-
-```typescript
-async function loadSkill(name: string) {
-  try {
-    const content = await fs.readFile(path, "utf-8");
-    return parseSkill(content);
-  } catch (error) {
-    throw new Error(`Failed to load skill: ${error.message}`);
   }
 }
 ```
 
-### 4. MCP stdio Conflicts
+After a server code edit, rebuild and reconnect the client to start a new
+process. After editing a skill inside a configured directory, call
+`search_skills` or `get_skill` again. If your client caches tool descriptions,
+use the search response to verify a description edit. Add `--watch` to test
+MCP change notifications. The separate `npm run watch` command recompiles
+TypeScript when source files change.
 
-**Problem**: console.log() interferes with MCP protocol.
+## Where to make changes
 
-**Solution**: Use console.error() for logging:
+The [architecture guide](ARCHITECTURE.md) maps each module and describes the
+refresh behavior. The [API reference](API.md) describes each wire response and
+the library exports.
 
-```typescript
-// ✅ Good: stderr
-console.error("Debug info:", data);
+- **Add a tool.** Define its schema in [tool-definitions.ts](../src/tool-definitions.ts)
+  and register its handler in [index.ts](../src/index.ts).
+  Check untrusted arguments in the handler, including calls made without a prior
+  `tools/list`. Return an MCP error result on failed calls. Keep the text result
+  useful to clients that ignore structured output.
+- **Change discovery.** Exercise clashing directory names, roots added or removed
+  between calls, symlinks, and grouped skills. Disk scheduling must leave
+  precedence deterministic. Keep a test for both cold and repeated requests.
+- **Change parsing.** Keep metadata reads, prompt loads and validation in sync.
+  Exercise LF, CRLF, the UTF-8 byte limit, and delimiters split between chunks.
+- **Change a shipped skill.** Check the files in [skills](../skills) offline
+  with `node dist/bin.js --only-dir ./skills --check`. The
+  [eval sets](../evals) describe when the skills should trigger. Run
+  `npm run skills:check` to validate the example queries and labels offline.
 
-// ❌ Bad: stdout (conflicts with MCP)
-console.log("Debug info:", data);
+## Test the behavior
+
+| Command                     | What it covers                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------- |
+| `npm run verify`            | Build, type checks, lint, formatting, coverage, offline scripts, shipped skills and documentation |
+| `npm test`                  | One Vitest run, including integration and stdio tests                                             |
+| `npm run test:unit`         | All suites except integration and end-to-end                                                      |
+| `npm run test:integration`  | Multiple operations sharing real filesystem fixtures                                              |
+| `npm run test:e2e`          | SDK client and standalone CLI commands against the compiled entry point                           |
+| `npm run test:coverage`     | V8 coverage, including HTML and JSON in `coverage/`                                               |
+| `npm run test:scripts`      | Package metadata, benchmarks, CI evidence, evaluation helpers and Markdown links                  |
+| `npm run verify:package`    | Build and install a temporary npm tarball, then exercise its CLI, library and guides              |
+| `npm run benchmark:cli`     | Fresh executable startup for help, version and offline validation                                 |
+| `npm run benchmark:catalog` | Synthetic discovery, search and prompt timings                                                    |
+
+To work on a single case, use Vitest's file and test-name filters.
+
+```bash
+npm test -- src/skill-catalog.test.ts
+npm test -- src/index.test.ts -t search_skills
 ```
 
-### 5. Test isolation
+The [global setup](../vitest.global-setup.ts) rebuilds missing or outdated
+runtime output before tests. It checks compiler configuration as well as source
+timestamps. Use `npm run build` explicitly if your checkout tool preserves old
+timestamps or after renaming files.
 
-**Problem**: State leaking between tests. Not skill content — that is re-read
-every call — but the loader's registry, and mock state.
+Create fixtures in a fresh temporary directory. Close the transport and remove
+only that directory in teardown. For subprocess and permission errors, use
+controlled mocks instead of depending on credentials, user directories or
+the machine's file permissions. Preserve the real SDK round trip for protocol
+behavior. The [package smoke test](../scripts/README.md#smoke-packagemjs) also
+checks the installed binary outside the checkout.
 
-**Solution**: Build a fresh loader per test, and reset mocks rather than
-restoring them:
+## Troubleshooting
 
-```typescript
-beforeEach(() => {
-  loader = new SkillLoader([testDir]);
-  // As of Vitest 4, vi.restoreAllMocks() only restores vi.spyOn spies, so
-  // unconsumed mockReturnValueOnce queues leak into the next test.
-  vi.resetAllMocks();
-});
+- **The process waits silently.** A stdio server waits for requests. Use
+  `--check` for a one-shot diagnostic and `--check --json` for scripts. Send
+  any server logs to stderr. Extra stdout breaks the protocol.
+- **A skill has the wrong contents.** Run `--check` with your client's
+  working directory, environment and flags. Look for the winning path and
+  overridden files. The lookup key is the directory name.
+- **A command works only from the project root.** Use absolute paths for the
+  entry point and `--dir`. Relative roots are resolved from the server process's
+  working directory. The [root order](../README.md#directories-and-overrides)
+  also includes configured environment variables.
+- **The built server works but an install fails.** Inspect the contents with
+  `npm pack --dry-run --ignore-scripts` and run the package smoke test. Runtime imports must be
+  in `dependencies` and shipped files must be in the package allowlist.
+- **Investigating a slow search.** Follow the
+  [benchmark steps](../scripts/README.md#benchmark-catalogmjs). Keep the Node
+  version and filesystem fixed. Measure a first search separately from reuse
+  of metadata in the same process.
+
+## Before opening a pull request
+
+Run the local checks together after installing dependencies. No provider
+credentials, external evaluation or package publication are involved.
+
+```bash
+npm run verify
 ```
 
-Prefer passing an explicit directory list — `new LocalSkillsServer([fixtureDir])`
-— over relying on the default locations, which include the developer's own
-`~/.claude/skills` and make results machine-dependent.
-
-### 6. Type Assertions
-
-**Problem**: Unsafe type assertions hiding errors.
-
-**Avoid**:
-
-```typescript
-const skill = data as Skill; // Unsafe
-```
-
-**Better**:
-
-```typescript
-if (!isValidSkill(data)) {
-  throw new Error("Invalid skill format");
-}
-const skill: Skill = data;
-```
-
----
-
-## Resources
-
-### Documentation
-
-- **[README.md](../README.md)**: User guide and quick start
-- **[API.md](./API.md)**: Complete API reference
-- **[ARCHITECTURE.md](./ARCHITECTURE.md)**: System architecture
-- **[CONTRIBUTING.md](../CONTRIBUTING.md)**: Contribution guidelines
-
-### External Resources
-
-- **MCP Protocol**: https://modelcontextprotocol.io/
-- **TypeScript**: https://www.typescriptlang.org/docs/
-- **Vitest**: https://vitest.dev/
-- **Node.js**: https://nodejs.org/docs/
-
-### Tools
-
-- **VS Code**: https://code.visualstudio.com/
-- **TypeDoc**: https://typedoc.org/
-- **MCP Inspector**: https://github.com/modelcontextprotocol/inspector
-
-### Community
-
-- **GitHub Issues**: https://github.com/kdpa-llc/local-skills-mcp/issues
-- **Discussions**: https://github.com/kdpa-llc/local-skills-mcp/discussions
-- **Pull Requests**: https://github.com/kdpa-llc/local-skills-mcp/pulls
-
----
-
-## Tips for Success
-
-1. **Use TypeScript strict mode**: Catch errors early
-2. **Write tests first**: TDD helps design better APIs
-3. **Keep commits small**: Easier to review and debug
-4. **Ask questions**: Use GitHub Discussions or Issues
-5. **Read existing code**: Learn from current patterns
-6. **Document as you go**: Don't leave it for later
-7. **Test with real MCP clients**: Catch integration issues early
-
----
-
-## Next Steps
-
-1. **Read the [Architecture](./ARCHITECTURE.md)** to understand the system design
-2. **Browse the [API documentation](./API.md)** to learn the public interfaces
-3. **Check [CONTRIBUTING.md](../CONTRIBUTING.md)** for contribution workflow
-4. **Look at existing tests** for examples of testing patterns
-5. **Try adding a small feature** to get familiar with the codebase
-
----
-
-## Getting Help
-
-- **Bug reports**: Open an [issue](https://github.com/kdpa-llc/local-skills-mcp/issues)
-- **Feature requests**: Open an [issue](https://github.com/kdpa-llc/local-skills-mcp/issues)
-- **Questions**: Start a [discussion](https://github.com/kdpa-llc/local-skills-mcp/discussions)
-- **Security issues**: See [SECURITY.md](../SECURITY.md)
-
----
-
-**Welcome to the team! Happy coding! 🚀**
+TypeDoc generates `docs/api/` from the public entry point. Keep generated
+documentation and coverage reports out of Git. For a package or runtime change,
+also verify the packed install. See [Contributing](../CONTRIBUTING.md) for
+commit conventions and [Publishing](../PUBLISHING.md) for release details.

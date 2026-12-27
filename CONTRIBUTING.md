@@ -41,8 +41,7 @@ We welcome feature suggestions! Please open an issue with:
 3. **Test your changes**
 
    ```bash
-   npm install
-   npm run build
+   npm run verify
    ```
 
 4. **Submit a pull request**
@@ -52,13 +51,17 @@ We welcome feature suggestions! Please open an issue with:
 
 ## Development Setup
 
+Use a current Node.js 22 or 24 release with npm 11 to match CI.
+See the [developer guide](docs/DEVELOPER_GUIDE.md) for debugging, test
+selection and installed-package checks.
+
 ```bash
 # Clone your fork
 git clone https://github.com/YOUR_USERNAME/local-skills-mcp.git
 cd local-skills-mcp
 
-# Install dependencies
-npm install
+# Install the locked dependencies
+npx --yes npm@11 ci
 
 # Build the project
 npm run build
@@ -141,15 +144,10 @@ BREAKING CHANGE: Requires MCP SDK v2.0 or higher
 
 ## Project Structure
 
-```
-local-skills-mcp/
-├── src/
-│   ├── index.ts          # MCP server and handlers
-│   ├── skill-loader.ts   # Skill loading logic
-│   └── types.ts          # TypeScript type definitions
-├── skills/               # Example skills
-└── dist/                 # Compiled output
-```
+See the [module map](docs/ARCHITECTURE.md#components) for the runtime in
+`src/`. The package ships the compiled modules in `dist/` and the three
+guides in `skills/`. Local checks and release utilities live in
+[scripts](scripts/README.md).
 
 ## Testing
 

@@ -1,11 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import {
   getAllSkillsDirectories,
   LocalSkillsServer,
+  SkillLoader,
   optionalNumber,
   optionalString,
   parseCliOptions,
@@ -15,100 +18,14 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 
-/**
- * Safely remove a directory with retries for Windows file locking issues.
- * Windows can be slower to release file handles, causing EBUSY errors.
- */
-async function removeDir(dir: string): Promise<void> {
-  if (!fs.existsSync(dir)) {
-    console.log(`[removeDir] Directory does not exist: ${dir}`);
-    return;
-  }
-
-  console.log(`[removeDir] Starting cleanup of: ${dir}`);
-
-  // Log what's in the directory before attempting removal
-  try {
-    const contents = fs.readdirSync(dir, { recursive: true });
-    console.log(
-      `[removeDir] Directory contains ${contents.length} items:`,
-      contents
-    );
-  } catch (err: any) {
-    console.log(`[removeDir] Could not list directory contents:`, err.message);
-  }
-
-  const maxRetries = 10;
-  const baseDelay = 100;
-
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    try {
-      console.log(
-        `[removeDir] Attempt ${attempt + 1}/${maxRetries} to remove: ${dir}`
-      );
-
-      // Use fs.rmSync with built-in retry options (Node 14.14+)
-      fs.rmSync(dir, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 100,
-      });
-
-      console.log(`[removeDir] ✓ Successfully removed: ${dir}`);
-      return; // Success
-    } catch (error: any) {
-      console.log(
-        `[removeDir] ✗ Attempt ${attempt + 1} failed:`,
-        error.code,
-        error.message
-      );
-
-      // Handle retryable errors: EBUSY, ENOTEMPTY, EPERM (common on Windows)
-      const isRetryable =
-        error.code === "EBUSY" ||
-        error.code === "ENOTEMPTY" ||
-        error.code === "EPERM";
-
-      if (isRetryable && attempt < maxRetries - 1) {
-        // Exponential backoff: wait progressively longer on Windows
-        const delay = baseDelay * (attempt + 1);
-        console.log(`[removeDir] Waiting ${delay}ms before retry...`);
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        continue;
-      }
-
-      // Not a retryable error or max retries exceeded
-      if (attempt === maxRetries - 1) {
-        console.warn(
-          `[removeDir] ⚠️ Failed to remove directory ${dir} after ${maxRetries} attempts:`,
-          error.message
-        );
-
-        // Try to provide more diagnostic info on Windows
-        if (process.platform === "win32") {
-          try {
-            console.log(
-              `[removeDir] Directory still exists:`,
-              fs.existsSync(dir)
-            );
-            if (fs.existsSync(dir)) {
-              const contents = fs.readdirSync(dir, { recursive: true });
-              console.log(`[removeDir] Remaining items:`, contents);
-            }
-          } catch {
-            // Ignore
-          }
-        }
-
-        // Don't throw - allow tests to continue
-        return;
-      }
-
-      // For non-retryable errors, throw immediately
-      throw error;
-    }
-  }
+// Retry actual Windows file-lock failures without delaying every test.
+async function removeDir(dir: string) {
+  await fs.promises.rm(dir, {
+    recursive: true,
+    force: true,
+    maxRetries: 5,
+    retryDelay: 100,
+  });
 }
 
 // Mock MCP SDK
@@ -150,7 +67,15 @@ describe("getAllSkillsDirectories", () => {
 
   beforeEach(() => {
     originalCwd = process.cwd();
-    vi.stubEnv("SKILLS_DIR", undefined);
+    // Test the defaults even when the caller has a custom catalog.
+    for (const key of [
+      "SKILLS_DIR",
+      "SKILLS_DIRS",
+      "LOCAL_SKILLS_NO_DEFAULTS",
+      "LOCAL_SKILLS_NO_BUILTINS",
+      "LOCAL_SKILLS_PROJECT_DIRS",
+    ])
+      vi.stubEnv(key, undefined);
 
     // Create temp directory for testing
     // Use realpathSync to resolve any symlinks (important on macOS where /var -> /private/var)
@@ -229,6 +154,16 @@ describe("getAllSkillsDirectories", () => {
     expect(dirs).toEqual([packageSkills]);
   });
 
+  it("keeps explicit roots available when the built-in directory is missing", () => {
+    vi.mocked(fs.existsSync).mockImplementationOnce((candidate) => {
+      expect(candidate).toBe(packageSkills);
+      return false;
+    });
+    expect(
+      getAllSkillsDirectories({ noDefaultDirs: true, dirs: [tempDir] })
+    ).toEqual([tempDir]);
+  });
+
   it("should prioritize directories correctly", () => {
     // Create all possible directories
     homeSkillsExist = true;
@@ -257,12 +192,7 @@ describe("getAllSkillsDirectories", () => {
     const projectSkills = path.join(tempDir, "skills");
     fs.mkdirSync(projectSkills);
 
-    // Defaults are captured at module initialization. Reimport under the scoped
-    // existence stub, then inspect configuration without discovering home skills.
-    // Other tests retain their original server and SDK schema imports together.
-    vi.resetModules();
-    const { LocalSkillsServer: DefaultServer } = await import("./index.js");
-    const defaultServer = new DefaultServer();
+    const defaultServer = new LocalSkillsServer();
     try {
       expect((defaultServer as any).skillsDirs).toEqual([
         packageSkills,
@@ -271,7 +201,6 @@ describe("getAllSkillsDirectories", () => {
       ]);
     } finally {
       await defaultServer.close();
-      vi.resetModules();
     }
   });
 });
@@ -279,25 +208,16 @@ describe("getAllSkillsDirectories", () => {
 describe("LocalSkillsServer", () => {
   let tempDir: string;
   let skillsDir: string;
-  let originalCwd: string;
   let server: LocalSkillsServer | null = null;
-  let testName = "";
 
   beforeEach(() => {
-    originalCwd = process.cwd();
-    // Capture current test name for logging
-    testName = expect.getState().currentTestName || "unknown";
-    console.log(`\n[beforeEach] Starting test: ${testName}`);
-
     // Use realpathSync to resolve any symlinks (important on macOS where /var -> /private/var)
     tempDir = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "server-test-"))
     );
-    console.log(`[beforeEach] Created temp directory: ${tempDir}`);
 
     skillsDir = path.join(tempDir, "skills");
     fs.mkdirSync(skillsDir, { recursive: true });
-    console.log(`[beforeEach] Created skills directory: ${skillsDir}`);
 
     // Create test skills
     const testSkillDir = path.join(skillsDir, "test-skill");
@@ -312,77 +232,24 @@ description: A test skill for unit testing
 
 This is test skill content.`
     );
-    console.log(`[beforeEach] Created test skill file: ${skillFile}`);
-
-    console.log(`[beforeEach] Changing directory to: ${tempDir}`);
-    process.chdir(tempDir);
-    console.log(`[beforeEach] Current directory: ${process.cwd()}`);
   });
 
   afterEach(async () => {
-    console.log(`\n[afterEach] Cleaning up test: ${testName}`);
-
-    // CRITICAL: Close server BEFORE cleaning up files (important for Windows)
-    if (server) {
-      console.log(`[afterEach] Closing server instance...`);
-      try {
-        await server.close();
-        console.log(`[afterEach] ✓ Server closed successfully`);
-      } catch (err) {
-        console.warn("[afterEach] ✗ Error closing server:", err);
-      }
+    try {
+      await server?.close();
+    } finally {
       server = null;
-    } else {
-      console.log(`[afterEach] No server instance to close`);
+      await removeDir(tempDir);
     }
-
-    // Wait for all file handles to be released (Windows needs significantly more time)
-    // Windows file system takes longer to release handles compared to Unix systems
-    const cleanupDelay = process.platform === "win32" ? 1000 : 200;
-    console.log(
-      `[afterEach] Waiting ${cleanupDelay}ms for handles to be released...`
-    );
-    await new Promise((resolve) => setTimeout(resolve, cleanupDelay));
-
-    console.log(
-      `[afterEach] Current directory before cleanup: ${process.cwd()}`
-    );
-
-    // CRITICAL: On Windows, if cwd is inside the directory we're trying to delete, it will be locked
-    // Restore the previous directory to release the lock and isolate later tests.
-    const cwd = process.cwd();
-    if (cwd.startsWith(tempDir)) {
-      console.log(
-        `[afterEach] ⚠️ CWD is inside tempDir, changing to parent...`
-      );
-      process.chdir(originalCwd);
-      console.log(`[afterEach] Changed CWD to: ${process.cwd()}`);
-
-      // On Windows, even after changing directory, the OS needs time to release the lock
-      if (process.platform === "win32") {
-        console.log(
-          `[afterEach] Waiting additional 500ms for Windows to release directory lock...`
-        );
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-    }
-
-    // THEN clean up temp directory
-    await removeDir(tempDir);
-    console.log(`[afterEach] ✓ Cleanup complete for test: ${testName}\n`);
   });
 
   it("should create server instance successfully", () => {
-    console.log(`[test] Creating LocalSkillsServer instance...`);
     server = new LocalSkillsServer([skillsDir]);
-    console.log(`[test] ✓ Server instance created`);
     expect(server).toBeDefined();
   });
 
   it("should register ListTools handler", async () => {
-    console.log(`[test] Creating LocalSkillsServer instance...`);
     server = new LocalSkillsServer([skillsDir]);
-    console.log(`[test] ✓ Server instance created`);
 
     // Access the server's internal state through type assertion
     const serverInternal = server as any;
@@ -392,7 +259,7 @@ This is test skill content.`
   });
 
   it("should handle ListTools request with available skills", async () => {
-    server = new LocalSkillsServer([skillsDir]);
+    server = new LocalSkillsServer([skillsDir], { noEval: false });
 
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
@@ -524,68 +391,22 @@ This is test skill content.`
   });
 
   it("should fall back to skill name when metadata cannot be loaded", async () => {
+    fs.writeFileSync(path.join(skillsDir, "test-skill", "SKILL.md"), "broken");
     server = new LocalSkillsServer([skillsDir]);
-
-    const serverInternal = server as any;
-    const mockServer = serverInternal.server;
-    const skillLoader = serverInternal.skillLoader;
-
-    const discoverSpy = vi
-      .spyOn(skillLoader, "discoverSkills")
-      .mockResolvedValue(["broken-skill"]);
-    const metadataSpy = vi
-      .spyOn(skillLoader, "getSkillMetadata")
-      .mockRejectedValue(new Error("metadata boom"));
-
-    try {
-      const listToolsHandler = mockServer.handlers.get(ListToolsRequestSchema);
-      const result = await listToolsHandler();
-
-      expect(result.tools[0].description).toContain("- broken-skill");
-    } finally {
-      discoverSpy.mockRestore();
-      metadataSpy.mockRestore();
-    }
+    const list = (server as any).server.handlers.get(ListToolsRequestSchema);
+    expect((await list()).tools[0].description).toMatch(/^- test-skill$/m);
   });
 
   it("should truncate long skill descriptions in tool metadata", async () => {
+    fs.writeFileSync(
+      path.join(skillsDir, "test-skill", "SKILL.md"),
+      `---\nname: test-skill\ndescription: ${"A".repeat(1100)}\n---\nBody`
+    );
     server = new LocalSkillsServer([skillsDir]);
-
-    const serverInternal = server as any;
-    const mockServer = serverInternal.server;
-    const skillLoader = serverInternal.skillLoader;
-
-    const longDescription = "A".repeat(1100);
-
-    const discoverSpy = vi
-      .spyOn(skillLoader, "discoverSkills")
-      .mockResolvedValue(["detailed-skill"]);
-    const metadataSpy = vi
-      .spyOn(skillLoader, "getSkillMetadata")
-      .mockResolvedValue({
-        name: "detailed-skill",
-        description: longDescription,
-        source: "/fake/path",
-      });
-
-    try {
-      const listToolsHandler = mockServer.handlers.get(ListToolsRequestSchema);
-      const result = await listToolsHandler();
-      const description = result.tools[0].description;
-
-      const line = description
-        .split("\n")
-        .find((entry: string) => entry.startsWith("- detailed-skill"));
-
-      expect(line).toBeDefined();
-
-      const detail = line!.slice(line!.indexOf(":") + 2);
-      expect(detail.length).toBeLessThanOrEqual(1024);
-      expect(detail.endsWith("...")).toBe(true);
-    } finally {
-      discoverSpy.mockRestore();
-      metadataSpy.mockRestore();
-    }
+    const list = (server as any).server.handlers.get(ListToolsRequestSchema);
+    expect((await list()).tools[0].description).toContain(
+      `- test-skill: ${"A".repeat(1021)}...`
+    );
   });
 
   it("should handle CallTool with missing skill_name", async () => {
@@ -756,7 +577,7 @@ This is test skill content.`
 
     serverInternal.server.close = vi
       .fn()
-      .mockRejectedValue(new Error("transport already gone"));
+      .mockRejectedValueOnce(new Error("transport already gone"));
 
     // shutdown() must swallow the failure rather than reject: it runs from a
     // signal handler, where an unhandled rejection would replace a clean
@@ -799,6 +620,22 @@ This is test skill content.`
     );
 
     consoleErrorSpy.mockRestore();
+  });
+
+  it("reports multiple roots in override order on stderr", async () => {
+    const roots = [skillsDir, path.join(tempDir, "project")];
+    server = new LocalSkillsServer(roots);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await server.run();
+      expect(log.mock.calls.slice(-3)).toEqual([
+        ["Aggregating skills from 2 directories:"],
+        [`  - ${roots[0]}`],
+        [`  - ${roots[1]}`],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("should handle validate_skill CallTool request", async () => {
@@ -867,7 +704,7 @@ This is test skill content.`
   });
 
   it("should return error for evaluate_skill with missing skill_name", async () => {
-    server = new LocalSkillsServer([skillsDir]);
+    server = new LocalSkillsServer([skillsDir], { noEval: false });
 
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
@@ -886,7 +723,7 @@ This is test skill content.`
   });
 
   it("should return error for evaluate_skill with non-existent skill", async () => {
-    server = new LocalSkillsServer([skillsDir]);
+    server = new LocalSkillsServer([skillsDir], { noEval: false });
 
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
@@ -1080,7 +917,7 @@ describe("Path traversal hardening", () => {
   });
 
   it("should refuse to evaluate a skill outside the skills directories", async () => {
-    server = new LocalSkillsServer([]);
+    server = new LocalSkillsServer([], { noEval: false });
     const mockServer = (server as any).server;
     const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
 
@@ -1194,6 +1031,7 @@ describe("parseCliOptions and multi-root directory flags", () => {
         "--project-dirs",
         "--recursive",
         "--compact",
+        "--prompts",
       ],
       {
         SKILLS_DIRS: `${path.join(tempDir, "env-a")}${path.delimiter}${path.delimiter}~/env-b`,
@@ -1213,6 +1051,7 @@ describe("parseCliOptions and multi-root directory flags", () => {
     expect(parsed.projectDirs).toBe(true);
     expect(parsed.recursive).toBe(true);
     expect(parsed.compact).toBe(true);
+    expect(parsed.prompts).toBe(true);
     expect(parsed.help).toBe(false);
   });
 
@@ -1225,6 +1064,7 @@ describe("parseCliOptions and multi-root directory flags", () => {
         LOCAL_SKILLS_PROJECT_DIRS: "1",
         LOCAL_SKILLS_RECURSIVE: "1",
         LOCAL_SKILLS_COMPACT: "1",
+        LOCAL_SKILLS_PROMPTS: "1",
       },
       tempDir
     );
@@ -1233,6 +1073,7 @@ describe("parseCliOptions and multi-root directory flags", () => {
     expect(parsed.projectDirs).toBe(true);
     expect(parsed.recursive).toBe(true);
     expect(parsed.compact).toBe(true);
+    expect(parsed.prompts).toBe(true);
     expect(parsed.help).toBe(true);
 
     expect(() => parseCliOptions(["--dir"], {}, tempDir)).toThrow(
@@ -1337,6 +1178,263 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
       server = null;
     }
     await removeDir(tempDir);
+  });
+
+  it("defers watching until client initialization and releases it on disconnect", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("LOCAL_SKILLS_WATCH", "1");
+    vi.stubEnv("LOCAL_SKILLS_RESOURCES", "true");
+    const initial = process.listenerCount("SIGINT");
+    const scan = vi
+      .spyOn(SkillLoader.prototype, "listSkillSummaries")
+      .mockResolvedValue([]);
+    try {
+      server = new LocalSkillsServer([skillsDir], { prompts: true });
+      const mock = (server as any).server;
+      mock.sendToolListChanged = vi.fn();
+      mock.sendPromptListChanged = vi.fn();
+      mock.sendResourceListChanged = vi.fn();
+      expect(scan).not.toHaveBeenCalled();
+      mock.oninitialized();
+      mock.oninitialized();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(scan).toHaveBeenCalledOnce();
+      scan.mockResolvedValue([
+        {
+          name: "example",
+          description: "text",
+          title: "Example",
+          source: skillsDir,
+        },
+      ]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mock.sendToolListChanged).toHaveBeenCalledOnce();
+      expect(mock.sendPromptListChanged).toHaveBeenCalledOnce();
+      expect(mock.sendResourceListChanged).toHaveBeenCalledOnce();
+      mock.onclose();
+      expect(process.listenerCount("SIGINT")).toBe(initial);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(20000);
+      expect(scan).toHaveBeenCalledTimes(2);
+    } finally {
+      scan.mockRestore();
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    [{ watch: true, compact: true, prompts: false }, false],
+    [{ watch: true, compact: true, prompts: true }, true],
+    [{ watchIntervalMs: 1000, prompts: false }, true],
+    [{ watch: false, prompts: true }, false],
+    [{ watch: true, compact: true, prompts: false, resources: true }, true],
+  ] as const)(
+    "only polls when an advertised menu can change (%j)",
+    async (options, active) => {
+      const scan = vi
+        .spyOn(SkillLoader.prototype, "listSkillSummaries")
+        .mockResolvedValue([]);
+      try {
+        server = new LocalSkillsServer([skillsDir], options);
+        const mock = (server as any).server;
+        mock.oninitialized?.();
+        expect(scan).toHaveBeenCalledTimes(active ? 1 : 0);
+        await server.close();
+        expect(mock.oninitialized).toBeUndefined();
+      } finally {
+        scan.mockRestore();
+      }
+    }
+  );
+
+  it("enables prompt handlers for embedded servers via environment", async () => {
+    vi.stubEnv("LOCAL_SKILLS_PROMPTS", "true");
+    try {
+      server = new LocalSkillsServer([skillsDir]);
+      const handlers = (server as any).server.handlers;
+      expect(handlers.has(ListPromptsRequestSchema)).toBe(true);
+      expect(handlers.has(GetPromptRequestSchema)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("disables listing and execution of evaluations via the environment", async () => {
+    vi.stubEnv("LOCAL_SKILLS_NO_EVAL", "1");
+    try {
+      server = new LocalSkillsServer([skillsDir]);
+      const handlers = (server as any).server.handlers;
+      const { tools } = await handlers.get(ListToolsRequestSchema)();
+      expect(tools.some((t: any) => t.name === "evaluate_skill")).toBe(false);
+      const result = await handlers.get(CallToolRequestSchema)({
+        params: {
+          name: "evaluate_skill",
+          arguments: { skill_name: "../invalid" },
+        },
+      });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("evaluate_skill is disabled");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reports non-Error rejections as MCP errors without losing the message", async () => {
+    server = new LocalSkillsServer([skillsDir]);
+    const handler = (server as any).server.handlers.get(CallToolRequestSchema);
+    vi.spyOn(
+      (server as any).skillLoader,
+      "searchSkillsPage"
+    ).mockRejectedValueOnce("unavailable");
+    expect(
+      await handler({ params: { name: "search_skills", arguments: {} } })
+    ).toEqual({
+      isError: true,
+      content: [{ type: "text", text: "Error: unavailable" }],
+    });
+  });
+
+  it("offers paging metadata in text and structured results for both lists", async () => {
+    server = new LocalSkillsServer([skillsDir]);
+    const handler = (server as any).server.handlers.get(CallToolRequestSchema);
+    const call = async (name: string, args: Record<string, unknown>) =>
+      handler({ params: { name, arguments: args } });
+    const browse = async (args: Record<string, unknown> = {}) =>
+      call("list_skill_files", { skill_name: "design-review", ...args });
+    const another = path.join(skillsDir, "writing");
+    fs.mkdirSync(another);
+    fs.writeFileSync(path.join(another, "SKILL.md"), "invalid");
+    const first = await call("search_skills", { limit: 1 });
+    expect(first.structuredContent).toMatchObject({
+      total: 2,
+      offset: 0,
+      next_offset: 1,
+      skills: [{ name: "design-review" }],
+    });
+    expect(first.content[0].text).toContain("Continue with offset 1");
+    const past = await call("search_skills", { offset: 2 });
+    expect(past.content[0].text).toContain("No skills at offset 2");
+    expect(past.structuredContent).toEqual({ total: 2, offset: 2, skills: [] });
+    const empty = path.join(skillsDir, "design-review", "examples");
+    fs.mkdirSync(empty);
+    const files = await browse({ limit: 2 });
+    expect(files.content[0].text).toContain("- examples/");
+    expect(files.content[0].text).toContain("- reference.md (");
+    expect(files.structuredContent).toMatchObject({
+      files: [
+        { path: "examples", type: "directory" },
+        { path: "reference.md", type: "file" },
+      ],
+      total: 3,
+      next_offset: 2,
+      offset: 0,
+    });
+    expect((await browse({ offset: 3 })).content[0].text).toContain(
+      "No entries at offset 3"
+    );
+    expect(
+      (await browse({ relative_path: "examples" })).content[0].text
+    ).toContain("No visible files");
+    for (const invalid of [
+      { offset: 1.2 },
+      { offset: -1 },
+      { limit: 2.2 },
+      { limit: "2" },
+    ]) {
+      expect((await browse(invalid)).isError).toBe(true);
+      expect((await call("search_skills", invalid)).isError).toBe(true);
+    }
+  });
+
+  it("validates matching modes and filters results on the server", async () => {
+    server = new LocalSkillsServer([skillsDir]);
+    const handler = (server as any).server.handlers.get(CallToolRequestSchema);
+    const search = (match: unknown) =>
+      handler({
+        params: {
+          name: "search_skills",
+          arguments: { query: "design contrast", match },
+        },
+      });
+    expect((await search("all")).structuredContent.total).toBe(1);
+    expect((await search("phrase")).structuredContent.total).toBe(0);
+    for (const value of [null, "ALL", "unknown", 42])
+      expect((await search(value)).isError).toBe(true);
+  });
+
+  it("attaches resource links after the existing text only when enabled", async () => {
+    server = new LocalSkillsServer([skillsDir], { resources: true });
+    const mock = (server as any).server;
+    expect(mock.capabilities.capabilities.resources).toEqual({});
+    const result = await mock.handlers.get(CallToolRequestSchema)({
+      params: {
+        name: "list_skill_files",
+        arguments: { skill_name: "design-review" },
+      },
+    });
+    expect(result.content[0].type).toBe("text");
+    expect(result.content.slice(1)).toContainEqual(
+      expect.objectContaining({
+        type: "resource_link",
+        uri: "skill://local/design-review/reference.md",
+        size: 17,
+      })
+    );
+    expect(result.structuredContent.files).toContainEqual({
+      type: "file",
+      path: "reference.md",
+      bytes: 17,
+    });
+  });
+
+  it("returns file metadata without duplicating page text and accepts a continuation", async () => {
+    server = new LocalSkillsServer([skillsDir]);
+    const handler = (server as any).server.handlers.get(CallToolRequestSchema);
+    const read = (args: Record<string, unknown>) =>
+      handler({
+        params: {
+          name: "get_skill_file",
+          arguments: {
+            skill_name: "design-review",
+            relative_path: "reference.md",
+            ...args,
+          },
+        },
+      });
+    const whole = await read({});
+    expect(whole.structuredContent).toEqual({
+      path: "reference.md",
+      offset: 0,
+      bytes: 17,
+      total_bytes: 17,
+    });
+    const first = await read({ max_bytes: 8 });
+    expect(first.content[0].text).toBe("Contrast");
+    expect(first.structuredContent).toEqual({
+      path: "reference.md",
+      offset: 0,
+      bytes: 8,
+      total_bytes: 17,
+      next_offset: 8,
+      version: expect.any(String),
+    });
+    expect(first.content[1].text).toContain(first.structuredContent.version);
+    const last = await read({
+      offset: first.structuredContent.next_offset,
+      version: first.structuredContent.version,
+    });
+    expect(last.content).toEqual([{ type: "text", text: " >= 4.5:1" }]);
+    expect(last.structuredContent).not.toHaveProperty("next_offset");
+    for (const invalid of [
+      { max_bytes: 1 },
+      { max_bytes: "4" },
+      { offset: -1 },
+      { offset: "1" },
+      { version: 2 },
+      { version: "stale" },
+    ])
+      expect((await read(invalid)).isError).toBe(true);
   });
 
   it("should keep get_skill description short in compact mode and serve search_skills and get_skill_file", async () => {
