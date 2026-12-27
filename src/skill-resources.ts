@@ -1,13 +1,9 @@
-import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
-  CompleteRequestSchema,
-  ErrorCode,
-  ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema,
-  McpError,
-  ReadResourceRequestSchema,
+  ProtocolError,
+  ProtocolErrorCode,
   type ResourceLink,
-} from "@modelcontextprotocol/sdk/types.js";
+  type Server,
+} from "@modelcontextprotocol/server";
 import { menuPage } from "./mcp-catalog.js";
 import { MAX_FILE_BYTES } from "./skill-files.js";
 import type { SkillLoader } from "./skill-loader.js";
@@ -40,8 +36,8 @@ function visiblePath(segments: string[]) {
 // Parse the original segments before any URL implementation can normalize away
 // "..". A URI is always a logical skill key plus a path, never a filesystem URL.
 function parseResource(uri: string) {
-  const invalid = new McpError(
-    ErrorCode.InvalidParams,
+  const invalid = new ProtocolError(
+    ProtocolErrorCode.InvalidParams,
     "Invalid skill resource URI"
   );
   if (!uri.startsWith(PREFIX) || /[?#]/.test(uri)) throw invalid;
@@ -81,7 +77,7 @@ export function resourceLinks(
 
 /** Opt-in read-only access to Markdown sources and visible supporting files. */
 export function registerSkillResources(server: Server, loader: SkillLoader) {
-  server.setRequestHandler(ListResourcesRequestSchema, async ({ params }) => {
+  server.setRequestHandler("resources/list", async ({ params }) => {
     const page = await menuPage(loader, "resource", params?.cursor);
     return {
       resources: page.results.map(({ name, description }) => ({
@@ -93,7 +89,7 @@ export function registerSkillResources(server: Server, loader: SkillLoader) {
     };
   });
 
-  server.setRequestHandler(ListResourceTemplatesRequestSchema, () => ({
+  server.setRequestHandler("resources/templates/list", () => ({
     resourceTemplates: [
       {
         name: "Skill document",
@@ -108,7 +104,7 @@ export function registerSkillResources(server: Server, loader: SkillLoader) {
   // Completion values are unescaped keys. The client expands the URI template.
   // Discovery checks for a manifest without opening it or reading metadata.
   server.setRequestHandler(
-    CompleteRequestSchema,
+    "completion/complete",
     async ({ params: { ref, argument } }) => {
       if (
         ref.type !== "ref/resource" ||
@@ -128,31 +124,28 @@ export function registerSkillResources(server: Server, loader: SkillLoader) {
     }
   );
 
-  server.setRequestHandler(
-    ReadResourceRequestSchema,
-    async ({ params: { uri } }) => {
-      const { name, relative } = parseResource(uri);
-      const page = await loader.readSkillFilePage(name, relative).catch(() => {
-        // Do not expose absolute directories, filesystem errors or other skill names.
-        throw new McpError(
-          ErrorCode.InvalidParams,
-          "Skill resource unavailable. Choose an existing UTF-8 text file from the skill."
-        );
-      });
-      if (page.nextOffset !== undefined)
-        throw new McpError(
-          ErrorCode.InvalidParams,
-          "Resource exceeds 256 KiB. Use get_skill_file with max_bytes to read it in parts."
-        );
-      return {
-        contents: [
-          {
-            uri,
-            mimeType: resource(name, relative).mimeType,
-            text: page.content,
-          },
-        ],
-      };
-    }
-  );
+  server.setRequestHandler("resources/read", async ({ params: { uri } }) => {
+    const { name, relative } = parseResource(uri);
+    const page = await loader.readSkillFilePage(name, relative).catch(() => {
+      // Do not expose absolute directories, filesystem errors or other skill names.
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "Skill resource unavailable. Choose an existing UTF-8 text file from the skill."
+      );
+    });
+    if (page.nextOffset !== undefined)
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "Resource exceeds 256 KiB. Use get_skill_file with max_bytes to read it in parts."
+      );
+    return {
+      contents: [
+        {
+          uri,
+          mimeType: resource(name, relative).mimeType,
+          text: page.content,
+        },
+      ],
+    };
+  });
 }

@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { type CallToolResult, Server } from "@modelcontextprotocol/server";
 import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+  serveStdio,
+  type StdioServerHandle,
+} from "@modelcontextprotocol/server/stdio";
 import path from "path";
 import fs from "fs";
 import {
@@ -134,12 +133,17 @@ function pageArguments(args: Record<string, unknown> | undefined) {
  */
 export class LocalSkillsServer {
   private server: Server;
+  private connection?: StdioServerHandle;
   private skillLoader: SkillLoader;
   private skillsDirs: string[];
   private compact: boolean;
   private menuChars: number;
   private noEval: boolean;
+  private prompts: boolean;
   private resources: boolean;
+  /** The menus whose changes the client hears about. */
+  private watched: { tools: boolean; prompts: boolean; resources: boolean };
+  private watchIntervalMs: number;
   private stopWatching?: () => void;
 
   /**
@@ -155,7 +159,7 @@ export class LocalSkillsServer {
    * @param options - Optional server and discovery settings, including prompts and compact mode.
    */
   constructor(skillsDirs?: string[], options: LocalSkillsServerOptions = {}) {
-    const prompts =
+    this.prompts =
       options.prompts ?? isTruthyEnv(process.env.LOCAL_SKILLS_PROMPTS);
     this.resources =
       options.resources ?? isTruthyEnv(process.env.LOCAL_SKILLS_RESOURCES);
@@ -163,13 +167,28 @@ export class LocalSkillsServer {
       options.watch ??
       (options.watchIntervalMs !== undefined ||
         isTruthyEnv(process.env.LOCAL_SKILLS_WATCH));
-    const interval = watchInterval(options.watchIntervalMs);
+    this.watchIntervalMs = watchInterval(options.watchIntervalMs);
     this.compact = options.compact ?? false;
     this.menuChars = menuSize(options.menuChars);
-    const watchTools = watch && !this.compact;
-    const watchPrompts = watch && prompts;
-    const watchResources = watch && this.resources;
-    this.server = new Server(
+    this.watched = {
+      tools: watch && !this.compact,
+      prompts: watch && this.prompts,
+      resources: watch && this.resources,
+    };
+    this.skillsDirs = skillsDirs
+      ? [...skillsDirs]
+      : getAllSkillsDirectories({ watch });
+    this.noEval =
+      options.noEval ?? isTruthyEnv(process.env.LOCAL_SKILLS_NO_EVAL);
+    this.skillLoader = new SkillLoader(this.skillsDirs, options);
+    this.server = this.createServer();
+    process.on("SIGINT", this.handleSigint);
+  }
+
+  /** Each connection attempt needs its own server. A closed one cannot reopen. */
+  private createServer(): Server {
+    const menu = (watched: boolean) => (watched ? { listChanged: true } : {});
+    const server = new Server(
       {
         name: "local-skills-mcp",
         version: VERSION,
@@ -177,52 +196,43 @@ export class LocalSkillsServer {
       {
         instructions: INSTRUCTIONS,
         capabilities: {
-          tools: watchTools ? { listChanged: true } : {},
-          ...(this.resources
-            ? {
-                resources: watchResources ? { listChanged: true } : {},
-                completions: {},
-              }
-            : {}),
-          ...(prompts
-            ? { prompts: watchPrompts ? { listChanged: true } : {} }
-            : {}),
+          tools: menu(this.watched.tools),
+          ...(this.resources && {
+            resources: menu(this.watched.resources),
+            completions: {},
+          }),
+          ...(this.prompts && { prompts: menu(this.watched.prompts) }),
         },
       }
     );
+    this.setupHandlers(server);
+    if (this.prompts) registerSkillPrompts(server, this.skillLoader);
+    if (this.resources) registerSkillResources(server, this.skillLoader);
+    server.oninitialized = () => this.startWatching();
+    server.onclose = () => this.release();
+    server.onerror = (error) => {
+      console.error("[MCP Error]", error);
+    };
+    return server;
+  }
 
-    this.skillsDirs = skillsDirs
-      ? [...skillsDirs]
-      : getAllSkillsDirectories({ watch });
-    this.noEval =
-      options.noEval ?? isTruthyEnv(process.env.LOCAL_SKILLS_NO_EVAL);
-    this.skillLoader = new SkillLoader(this.skillsDirs, options);
-
-    this.setupHandlers();
-    if (prompts) registerSkillPrompts(this.server, this.skillLoader);
-    if (this.resources) registerSkillResources(this.server, this.skillLoader);
-    if (watchTools || watchPrompts || watchResources) {
-      this.server.oninitialized = () => {
-        this.stopWatching ??= watchCatalog(
-          this.skillLoader,
-          interval,
-          {
-            tools: watchTools
-              ? () => this.server.sendToolListChanged()
-              : undefined,
-            resources: watchResources
-              ? () => this.server.sendResourceListChanged()
-              : undefined,
-            prompts: watchPrompts
-              ? () => this.server.sendPromptListChanged()
-              : undefined,
-          },
-          this.menuChars
-        );
-      };
-    }
-    this.server.onclose = () => this.release();
-    this.setupErrorHandling();
+  private startWatching(): void {
+    const { tools, prompts, resources } = this.watched;
+    if (!tools && !prompts && !resources) return;
+    this.stopWatching ??= watchCatalog(
+      this.skillLoader,
+      this.watchIntervalMs,
+      {
+        tools: tools ? () => this.server.sendToolListChanged() : undefined,
+        resources: resources
+          ? () => this.server.sendResourceListChanged()
+          : undefined,
+        prompts: prompts
+          ? () => this.server.sendPromptListChanged()
+          : undefined,
+      },
+      this.menuChars
+    );
   }
 
   private release(): void {
@@ -230,14 +240,6 @@ export class LocalSkillsServer {
     this.server.oninitialized = undefined;
     this.stopWatching?.();
     this.stopWatching = undefined;
-  }
-
-  private setupErrorHandling(): void {
-    this.server.onerror = (error) => {
-      console.error("[MCP Error]", error);
-    };
-
-    process.on("SIGINT", this.handleSigint);
   }
 
   /**
@@ -275,9 +277,9 @@ export class LocalSkillsServer {
     }
   }
 
-  private setupHandlers(): void {
+  private setupHandlers(server: Server): void {
     // List available tools (dynamically generated unless compact mode is enabled)
-    this.server.setRequestHandler(ListToolsRequestSchema, async () => {
+    server.setRequestHandler("tools/list", async () => {
       let getSkillDescription: string;
 
       if (this.compact) {
@@ -307,50 +309,49 @@ export class LocalSkillsServer {
     });
 
     // Handle tool calls
-    this.server.setRequestHandler(
-      CallToolRequestSchema,
-      async (request, extra) => {
-        try {
-          switch (request.params.name) {
-            case "get_skill":
-              return await this.handleGetSkill(request.params.arguments);
-            case "search_skills":
-              return await this.handleSearchSkills(request.params.arguments);
-            case "list_skill_files":
-              return await this.handleListSkillFiles(request.params.arguments);
-            case "get_skill_file":
-              return await this.handleGetSkillFile(request.params.arguments);
-            case "validate_skill":
-              return await this.handleValidateSkill(request.params.arguments);
-            case "evaluate_skill":
-              if (this.noEval)
-                throw new Error("evaluate_skill is disabled for this server");
-              return await this.handleEvaluateSkill(
-                request.params.arguments,
-                extra?.signal
-              );
+    server.setRequestHandler("tools/call", async (request, ctx) => {
+      try {
+        switch (request.params.name) {
+          case "get_skill":
+            return await this.handleGetSkill(request.params.arguments);
+          case "search_skills":
+            return await this.handleSearchSkills(request.params.arguments);
+          case "list_skill_files":
+            return await this.handleListSkillFiles(request.params.arguments);
+          case "get_skill_file":
+            return await this.handleGetSkillFile(request.params.arguments);
+          case "validate_skill":
+            return await this.handleValidateSkill(request.params.arguments);
+          case "evaluate_skill":
+            if (this.noEval)
+              throw new Error("evaluate_skill is disabled for this server");
+            return await this.handleEvaluateSkill(
+              request.params.arguments,
+              ctx?.mcpReq.signal
+            );
 
-            default:
-              throw new Error(`Unknown tool: ${request.params.name}`);
-          }
-        } catch (error) {
-          const errorMessage =
-            error instanceof Error ? error.message : String(error);
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: `Error: ${errorMessage}`,
-              },
-            ],
-          };
+          default:
+            throw new Error(`Unknown tool: ${request.params.name}`);
         }
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Error: ${errorMessage}`,
+            },
+          ],
+        };
       }
-    );
+    });
   }
 
-  private async handleValidateSkill(args: Record<string, unknown> | undefined) {
+  private async handleValidateSkill(
+    args: Record<string, unknown> | undefined
+  ): Promise<CallToolResult> {
     const skillName = requireSkillName(args?.skill_name);
 
     // Resolve through the registry, exactly as get_skill does, so a name can
@@ -374,7 +375,7 @@ export class LocalSkillsServer {
   private async handleEvaluateSkill(
     args: Record<string, unknown> | undefined,
     signal?: AbortSignal
-  ) {
+  ): Promise<CallToolResult> {
     const skillName = requireSkillName(args?.skill_name);
 
     const location = await this.skillLoader.getSkillLocation(skillName);
@@ -416,7 +417,9 @@ export class LocalSkillsServer {
     };
   }
 
-  private async handleGetSkill(args: Record<string, unknown> | undefined) {
+  private async handleGetSkill(
+    args: Record<string, unknown> | undefined
+  ): Promise<CallToolResult> {
     const skillName = requireSkillName(args?.skill_name);
 
     const skill = await this.skillLoader.loadSkill(skillName);
@@ -452,7 +455,9 @@ export class LocalSkillsServer {
     };
   }
 
-  private async handleSearchSkills(args: Record<string, unknown> | undefined) {
+  private async handleSearchSkills(
+    args: Record<string, unknown> | undefined
+  ): Promise<CallToolResult> {
     const query = optionalString(args?.query, "query");
     const { limit, offset } = pageArguments(args);
     const page = await this.skillLoader.searchSkillsPage(
@@ -474,7 +479,7 @@ export class LocalSkillsServer {
 
   private async handleListSkillFiles(
     args: Record<string, unknown> | undefined
-  ) {
+  ): Promise<CallToolResult> {
     const skillName = requireSkillName(args?.skill_name);
     const dir = optionalString(args?.relative_path, "relative_path");
     const { limit, offset } = pageArguments(args);
@@ -493,7 +498,9 @@ export class LocalSkillsServer {
     };
   }
 
-  private async handleGetSkillFile(args: Record<string, unknown> | undefined) {
+  private async handleGetSkillFile(
+    args: Record<string, unknown> | undefined
+  ): Promise<CallToolResult> {
     const skillName = requireSkillName(args?.skill_name);
     const relativePath = optionalString(args?.relative_path, "relative_path");
     if (!relativePath || relativePath.trim().length === 0) {
@@ -512,7 +519,7 @@ export class LocalSkillsServer {
         version: optionalString(args?.version, "version"),
       }
     );
-    const content = [{ type: "text", text }];
+    const content: CallToolResult["content"] = [{ type: "text", text }];
     if (details.next_offset !== undefined) {
       content.push({
         type: "text",
@@ -543,14 +550,29 @@ export class LocalSkillsServer {
    * //   - /home/user/project/skills
    * ```
    */
-  async run(): Promise<void> {
-    const transport = new StdioServerTransport();
-    await this.server.connect(transport);
+  run(): Promise<void> {
+    let connected = false;
+    this.connection = serveStdio(
+      ({ era }) => {
+        // A client can probe for the 2026-07-28 protocol and then fall back to
+        // an older one. That closes the first server, so replace it.
+        if (connected) {
+          this.server = this.createServer();
+          process.on("SIGINT", this.handleSigint);
+        }
+        connected = true;
+        // Newer clients skip the handshake that starts the watcher.
+        if (era === "modern") this.startWatching();
+        return this.server;
+      },
+      { onerror: (error) => console.error("[MCP Error]", error) }
+    );
     console.error(`Local Skills MCP Server v${VERSION} running on stdio`);
     console.error(
       `Aggregating skills from ${this.skillsDirs.length} director${this.skillsDirs.length === 1 ? "y" : "ies"}:`
     );
     this.skillsDirs.forEach((dir) => console.error(`  - ${dir}`));
+    return Promise.resolve();
   }
 
   /**
@@ -568,6 +590,7 @@ export class LocalSkillsServer {
     // Drop the signal handler first so repeated construct/close cycles do not
     // accumulate listeners on the process.
     this.release();
+    await this.connection?.close();
     await this.server.close();
   }
 }

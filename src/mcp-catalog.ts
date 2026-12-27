@@ -1,4 +1,4 @@
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { DEFAULT_LIMIT } from "./pagination.js";
 import type { SkillLoader } from "./skill-loader.js";
 
@@ -14,7 +14,10 @@ export async function menuPage(
   if (cursor !== undefined) {
     const match = /^(skills|resources):([1-9]\d*)$/.exec(cursor);
     if (match?.[1] !== prefix || !Number.isSafeInteger(Number(match[2])))
-      throw new McpError(ErrorCode.InvalidParams, `Invalid ${kind} cursor`);
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Invalid ${kind} cursor`
+      );
     offset = Number(match[2]);
   }
   const { results, nextOffset } = await loader.searchSkillsPage(

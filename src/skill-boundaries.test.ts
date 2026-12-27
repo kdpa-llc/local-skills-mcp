@@ -1,7 +1,6 @@
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
-import { CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalSkillsServer } from "./index.js";
 
@@ -9,7 +8,7 @@ type ToolHandler = (
   request: {
     params: { name: string; arguments: Record<string, unknown> };
   },
-  extra?: { signal: AbortSignal }
+  ctx?: { mcpReq: { signal: AbortSignal } }
 ) => Promise<{ content: { type: string; text: string }[] }>;
 
 const mocks = vi.hoisted(() => ({
@@ -22,7 +21,8 @@ const mocks = vi.hoisted(() => ({
 
 // Capture the registered MCP callbacks; the server's real dispatch and registry
 // logic still run, while neither file processor can reach an external provider.
-vi.mock("@modelcontextprotocol/sdk/server/index.js", () => ({
+vi.mock("@modelcontextprotocol/server", async (original) => ({
+  ...(await original<object>()),
   Server: class {
     setRequestHandler(schema: unknown, handler: ToolHandler) {
       mocks.handlers.set(schema, handler);
@@ -56,7 +56,7 @@ describe("validation and evaluation registry boundaries", () => {
     await fs.writeFile(outsideFile, "outside fixture");
 
     server = new LocalSkillsServer([skills], { noEval: false });
-    const handler = mocks.handlers.get(CallToolRequestSchema);
+    const handler = mocks.handlers.get("tools/call");
     if (!handler) throw new Error("CallTool handler was not registered");
     callTool = handler;
   });
@@ -241,7 +241,7 @@ describe("validation and evaluation registry boundaries", () => {
           arguments: { skill_name: "regular", ...controls },
         },
       },
-      { signal }
+      { mcpReq: { signal } }
     );
 
     expect(mocks.evaluate).toHaveBeenCalledTimes(1);

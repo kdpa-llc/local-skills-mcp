@@ -2,10 +2,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import {
+  Client,
+  InMemoryTransport,
+  ProtocolErrorCode,
+} from "@modelcontextprotocol/client";
+import { Server } from "@modelcontextprotocol/server";
 import { registerSkillResources, resourceLinks } from "./skill-resources.js";
 import { mapConcurrent } from "./skill-discovery.js";
 import { SkillLoader } from "./skill-loader.js";
@@ -55,7 +57,8 @@ describe("read-only skill resources", () => {
     await mapConcurrent(names, (name) => add(name));
     await fs.writeFile(path.join(primary, names[0], "SKILL.md"), "bad header");
     const open = vi.spyOn(fs, "open");
-    const first = await client.listResources();
+    // listResources() would join the pages.
+    const first = await client.request({ method: "resources/list" });
     // Every header says whether its skill belongs in the menu.
     expect(open).toHaveBeenCalledTimes(51);
     expect(first.resources.map(({ name }) => name)).toEqual(names.slice(0, 50));
@@ -82,7 +85,7 @@ describe("read-only skill resources", () => {
       "resources:9007199254740992",
     ]) {
       await expect(client.listResources({ cursor })).rejects.toMatchObject({
-        code: ErrorCode.InvalidParams,
+        code: ProtocolErrorCode.InvalidParams,
       });
     }
   });
@@ -236,7 +239,7 @@ describe("read-only skill resources", () => {
       "skill://local/guide//SKILL.md",
     ])
       await expect(client.readResource({ uri })).rejects.toMatchObject({
-        code: ErrorCode.InvalidParams,
+        code: ProtocolErrorCode.InvalidParams,
       });
     expect(open).not.toHaveBeenCalled();
   });

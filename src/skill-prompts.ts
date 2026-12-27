@@ -1,10 +1,8 @@
-import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
-  ErrorCode,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
-  McpError,
-} from "@modelcontextprotocol/sdk/types.js";
+  ProtocolError,
+  ProtocolErrorCode,
+  type Server,
+} from "@modelcontextprotocol/server";
 import { menuPage } from "./mcp-catalog.js";
 import { isSkillName } from "./skill-name.js";
 import type { SkillLoader } from "./skill-loader.js";
@@ -14,7 +12,7 @@ export function registerSkillPrompts(
   server: Server,
   loader: SkillLoader
 ): void {
-  server.setRequestHandler(ListPromptsRequestSchema, async ({ params }) => {
+  server.setRequestHandler("prompts/list", async ({ params }) => {
     const page = await menuPage(loader, "prompt", params?.cursor);
     return {
       // Broken metadata remains discoverable through search and validation.
@@ -35,28 +33,28 @@ export function registerSkillPrompts(
     };
   });
 
-  server.setRequestHandler(GetPromptRequestSchema, async ({ params }) => {
+  server.setRequestHandler("prompts/get", async ({ params }) => {
     if (!isSkillName(params.name))
-      throw new McpError(
-        ErrorCode.InvalidParams,
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
         "Expected a skill directory name"
       );
     const args = params.arguments ?? {};
     if (Object.keys(args).some((key) => key !== "task"))
-      throw new McpError(
-        ErrorCode.InvalidParams,
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
         "Only the optional task argument is supported"
       );
 
     const skill = await loader.loadSkill(params.name).catch(() => {
-      throw new McpError(
-        ErrorCode.InvalidParams,
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
         `Prompt "${params.name}" is unavailable. Check the name and validate its SKILL.md.`
       );
     });
     if (!skill.content)
-      throw new McpError(
-        ErrorCode.InvalidParams,
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
         `Prompt "${params.name}" has no instructions`
       );
     const task = args.task?.trim();

@@ -4,8 +4,14 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { Client } from "@modelcontextprotocol/client";
+import {
+  getDefaultEnvironment,
+  StdioClientTransport,
+} from "@modelcontextprotocol/client/stdio";
 
-// Only the installed artifact supplies the server and its runtime SDK dependency.
+// The checkout supplies the test client. Only the installed artifact supplies
+// the server and its runtime dependencies.
 const packageRoot = path.resolve(
   process.argv[2] || "node_modules/local-skills-mcp"
 );
@@ -20,9 +26,9 @@ assert.ok(
 const installModules = await fs.realpath(path.dirname(packageRoot));
 const packageMetadata = require("./package.json");
 for (const specifier of [
-  "@modelcontextprotocol/sdk/client/index.js",
-  "@modelcontextprotocol/sdk/client/stdio.js",
-  "@modelcontextprotocol/sdk/server/index.js",
+  "@modelcontextprotocol/core",
+  "@modelcontextprotocol/server",
+  "@modelcontextprotocol/server/stdio",
   "yaml",
 ]) {
   const resolved = await fs.realpath(require.resolve(specifier));
@@ -31,12 +37,6 @@ for (const specifier of [
     `Runtime dependency resolved outside the clean installation: ${specifier}`
   );
 }
-const { Client } = await import(
-  pathToFileURL(require.resolve("@modelcontextprotocol/sdk/client/index.js"))
-);
-const { getDefaultEnvironment, StdioClientTransport } = await import(
-  pathToFileURL(require.resolve("@modelcontextprotocol/sdk/client/stdio.js"))
-);
 const fixture = await fs.mkdtemp(
   path.join(path.dirname(installModules), "skills-package-smoke-")
 );

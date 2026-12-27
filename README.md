@@ -442,6 +442,6 @@ Made with ❤️ by KDPA
 
 <!-- External Links -->
 
-[mcp-sdk]: https://github.com/modelcontextprotocol/sdk
+[mcp-sdk]: https://github.com/modelcontextprotocol/typescript-sdk
 [claude-skills]: https://docs.claude.com/en/docs/claude-code/skills
 [mcp-tool-aggregator]: https://github.com/kdpa-llc/mcp-compression-proxy
