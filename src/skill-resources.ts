@@ -5,7 +5,12 @@ import type {
   Server,
 } from "@modelcontextprotocol/server";
 import { invalidParams, menuPage } from "./mcp-catalog.js";
-import { MAX_FILE_BYTES, readBytes, skillRoots } from "./skill-files.js";
+import {
+  MAX_FILE_BYTES,
+  normalizeSkillPath,
+  readBytes,
+  skillRoots,
+} from "./skill-files.js";
 import { MAX_SKILL_BYTES } from "./skill-manifest.js";
 import type { SkillLoader } from "./skill-loader.js";
 import { isSkillName } from "./skill-name.js";
@@ -124,6 +129,9 @@ async function readText(
   };
 }
 
+/** Clients built on the MCP SDK drop the connection above 10 MiB per message. */
+const MAX_REPLY_BYTES = 10 * 1024 * 1024 - 4096;
+
 /** The exact bytes, because a client checks them against the skill's digests. */
 async function readExact(
   loader: SkillLoader,
@@ -131,27 +139,31 @@ async function readExact(
   name: string,
   relative: string
 ): Promise<Content> {
+  let content: Buffer;
   try {
     const { path } = await loader.getSkillLocation(name);
-    const { content } = await readBytes(
+    ({ content } = await readBytes(
       await skillRoots(path),
       name,
-      relative,
+      normalizeSkillPath(relative),
       MAX_SKILL_BYTES
-    );
-    const type = mimeType(relative);
-    return isUtf8(content)
-      ? { uri, mimeType: type ?? "text/plain", text: content.toString("utf8") }
-      : {
-          uri,
-          mimeType: type ?? "application/octet-stream",
-          blob: content.toString("base64"),
-        };
+    ));
   } catch {
     throw invalidParams(
-      "Skill resource unavailable. Choose an existing file of up to 16 MiB from the skill."
+      "Skill resource unavailable. Choose an existing file from the skill."
     );
   }
+  const type = mimeType(relative);
+  // JSON needs six bytes for a NUL, and text files do not have one.
+  const text = isUtf8(content) && !content.includes(0);
+  const body = content.toString(text ? "utf8" : "base64");
+  if (Buffer.byteLength(JSON.stringify(body)) > MAX_REPLY_BYTES)
+    throw invalidParams(
+      "The file is too large to send in one message (10 MiB). Open it from the disk, or read text in parts with get_skill_file."
+    );
+  return text
+    ? { uri, mimeType: type ?? "text/plain", text: body }
+    : { uri, mimeType: type ?? "application/octet-stream", blob: body };
 }
 
 /** Opt-in read-only access to Markdown sources and visible supporting files. */

@@ -423,9 +423,11 @@ The server declares `io.modelcontextprotocol/skills` with `directoryRead`.
 - `skills/get` returns the same details for the `uri` of one `SKILL.md`.
 - `resources/directory/read` lists up to 200 entries of one folder. The
   address of a skill's own folder is `skill://local/<name>`.
-- `resources/read` returns the exact bytes of any visible file up to 16 MiB, so
-  a client can check the digest. Files that are not UTF-8 text arrive as a
-  base64 `blob`. The limit of 256 KiB does not apply.
+- `resources/read` returns the exact bytes of any visible file, so a client can
+  check the digest. Files that are not UTF-8 text arrive as a base64 `blob`. The
+  limit of 256 KiB does not apply. A file is refused if the reply would exceed
+  10 MiB, because many clients drop the connection then. That is about 7.8 MiB
+  for a binary file.
 
 A page can hold fewer skills than expected, because the server leaves out a
 skill that a client would refuse:
@@ -433,11 +435,13 @@ skill that a client would refuse:
 - its `name` is not the same as its directory, or not in kebab-case
 - its header is invalid, or an optional field has a wrong type or length
 - its `SKILL.md` is not valid UTF-8
-- it has more than 512 files or 16 MiB in total, or a file cannot be read
+- it has more than 512 files, more than 1,024 files, folders and links, or more
+  than 16 MiB in total
+- one of its files cannot be read, also after two more attempts
 
 The server writes the reason to stderr once, and `skills/get` returns it. The
-other tools still offer the skill. `--check` reports format problems too, some
-of them as warnings.
+other tools still offer the skill. `--check --native-skills` adds the same
+reason to its warnings.
 
 A client refuses a file that changed after it was listed. Claude Code then asks
 the user to call the skill again. Add `--watch` to announce every edit of a

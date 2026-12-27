@@ -98,6 +98,9 @@ async function resolveInside(roots: Roots, relative: string, name: string) {
   return target;
 }
 
+/** A problem with the skill itself, which trying again cannot solve. */
+export class SkillProblem extends Error {}
+
 interface FolderEntry {
   path: string;
   /** Resolved location, checked to stay inside the skill. */
@@ -105,13 +108,16 @@ interface FolderEntry {
   type: SkillFileEntry["type"];
 }
 
-/** Read the visible, addressable entries of one resolved directory. */
+/**
+ * Read the visible, addressable entries of one resolved directory. `checked`
+ * also counts the links that turned out to be unusable.
+ */
 async function readFolder(
   roots: Roots,
   relative: string,
   target: string,
   name: string
-): Promise<FolderEntry[]> {
+): Promise<{ entries: FolderEntry[]; checked: number }> {
   const entries = await fs
     .readdir(target, { withFileTypes: true })
     .catch((error) => {
@@ -131,7 +137,7 @@ async function readFolder(
 
   // Directory entries already distinguish ordinary files from directories.
   // Only links need resolution.
-  const checked = await mapConcurrent(
+  const usable = await mapConcurrent(
     visible,
     async (entry): Promise<FolderEntry | undefined> => {
       const child = path.posix.join(relative, entry.name);
@@ -153,7 +159,10 @@ async function readFolder(
       }
     }
   );
-  return checked.filter((entry) => entry !== undefined);
+  return {
+    entries: usable.filter((entry) => entry !== undefined),
+    checked: visible.length,
+  };
 }
 
 /** Do not follow an entry replaced with a link after the folder was read. */
@@ -178,7 +187,7 @@ export async function listFiles(
   const roots = await skillRoots(dir);
   const target =
     relative === "." ? roots.root : await resolveInside(roots, relative, name);
-  const entries = await readFolder(roots, relative, target, name);
+  const { entries } = await readFolder(roots, relative, target, name);
   const page = await mapConcurrent(
     entries.slice(offset, offset + size),
     async (entry): Promise<SkillFileEntry> => {
@@ -199,7 +208,11 @@ export interface WalkedFile {
   read: () => Promise<{ content: Buffer; revision: string }>;
 }
 
-/** Every visible file of a skill, including those in its folders. */
+/**
+ * Every visible file of a skill, including those in its folders.
+ *
+ * @throws {SkillProblem} If there are too many
+ */
 export async function walkFiles(
   dir: string,
   name: string,
@@ -211,16 +224,22 @@ export async function walkFiles(
   const folders = [
     { path: ".", target: roots.root, above: new Set([roots.root]) },
   ];
+  let total = 0;
   // The loop also visits the folders that it adds.
   for (const { path: relative, target, above } of folders) {
-    for (const entry of await readFolder(roots, relative, target, name)) {
+    const folder = await readFolder(roots, relative, target, name);
+    total += folder.checked;
+    for (const entry of folder.entries) {
       if (entry.type === "file") files.push(entry);
       // A link to a folder above it would never end.
       else if (!above.has(entry.target))
         folders.push({ ...entry, above: new Set(above).add(entry.target) });
     }
-    if (files.length > maxFiles || folders.length > maxFiles)
-      throw new Error(`it has more than ${maxFiles} files or folders`);
+    // Folders and links are not files, but following them takes time as well.
+    if (files.length > maxFiles || total > 2 * maxFiles)
+      throw new SkillProblem(
+        `it has more than ${maxFiles} files, or too many folders and links`
+      );
   }
   return mapConcurrent(files, async (entry) => {
     const stat = await statEntry(entry);

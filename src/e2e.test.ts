@@ -96,6 +96,37 @@ describe.concurrent("compiled CLI", () => {
     });
   });
 
+  it("answers every request of a script that closes its pipe right away", ({
+    root,
+  }) => {
+    const request = (id: number, method: string, params: object = {}) =>
+      JSON.stringify({ jsonrpc: "2.0", id, method, params });
+    const input = [
+      request(1, "initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "script", version: "1.0.0" },
+      }),
+      '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+      request(2, "tools/list"),
+      request(3, "tools/call", { name: "search_skills", arguments: {} }),
+    ];
+    const run = spawnSync(process.execPath, [cli, ...flags, "--watch"], {
+      cwd: root,
+      env: getDefaultEnvironment(),
+      input: input.join("\n") + "\n",
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    expect(run.status).toBe(0);
+    const replies = run.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Reply);
+    expect(replies.map(({ id }) => id).sort()).toEqual([1, 2, 3]);
+    expect(replies.every(({ result }) => result)).toBe(true);
+  });
+
   it("browses offline with isolated roots and leaves stdout empty on failure", ({
     root,
   }) => {

@@ -46,7 +46,8 @@ vi.mock("@modelcontextprotocol/server", async (original) => {
   return { ...(await original<object>()), Server: MockServer };
 });
 
-vi.mock("@modelcontextprotocol/server/stdio", () => ({
+vi.mock("@modelcontextprotocol/server/stdio", async (original) => ({
+  ...(await original<object>()),
   serveStdio: vi.fn(),
 }));
 

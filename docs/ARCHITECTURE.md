@@ -41,6 +41,7 @@ flowchart LR
 | [skill-resources.ts](../src/skill-resources.ts)               | Opt-in document picker, resource links and checked reads                          |
 | [native-skills.ts](../src/native-skills.ts)                   | Opt-in MCP Skills extension: listing, single entries and folders                  |
 | [skill-manifest.ts](../src/skill-manifest.ts)                 | File digests and the format rules of a native skill                               |
+| [stdio.ts](../src/stdio.ts)                                   | Answers pending requests before closing at the end of input                       |
 | [skill-prompts.ts](../src/skill-prompts.ts)                   | Optional prompt menu, continuation cursors and user messages                      |
 | [cli.ts](../src/cli.ts)                                       | Flags, environment variables, home expansion and root precedence                  |
 | [skill-loader.ts](../src/skill-loader.ts)                     | Registry ownership, lookup, refresh and metadata reuse                            |
@@ -103,7 +104,8 @@ With `--native-skills`, `skills/list` scans the catalog, sorts it by root
 priority and builds the entries of one page. Building an entry walks the whole
 skill folder with the same link checks as `list_skill_files`, skips a link that
 leads back to a folder above it, and hashes each file. A digest is kept with the
-file's revision, so a second listing only reads files that changed.
+file's revision, so a second listing only reads files that changed. If a file
+changes in the meantime, the entry is built again after a short wait.
 `resources/read` then returns exact bytes, because the client compares them
 with the digest.
 
@@ -111,7 +113,9 @@ with the digest.
 the 2026-07-28 protocol starts without a handshake and subscribes to list
 changes. Older clients initialize as before. If a client tries the new protocol
 and falls back, the server object is replaced, because a closed one cannot
-reopen.
+reopen. When the input ends, the SDK drops requests that are still running.
+`StdioTransport` first waits up to ten seconds for their answers, so a script
+can write its requests and close the pipe.
 
 Clients may skip listing and call tools directly. The loader resolves a cold
 name through discovery. Validation and evaluation resolve locations without

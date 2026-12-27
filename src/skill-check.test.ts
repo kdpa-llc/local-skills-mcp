@@ -32,6 +32,23 @@ describe("catalog check", () => {
     await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
   });
 
+  it("warns on request about skills that native clients would not get", async () => {
+    const skill = path.join(shared, "test");
+    await fs.writeFile(path.join(skill, "SKILL.md"), valid);
+    const check = async (nativeSkills: boolean) =>
+      (await checkSkills([shared], { nativeSkills })).skills[0];
+    expect((await check(true)).warnings).toEqual([]);
+    await fs.writeFile(path.join(skill, "video.mov"), "");
+    await fs.truncate(path.join(skill, "video.mov"), 16 * 1024 * 1024);
+    expect(await check(false)).toMatchObject({ valid: true, warnings: [] });
+    expect(await check(true)).toMatchObject({
+      valid: true,
+      warnings: [
+        "Not offered as a native skill: its files are larger than 16 MiB together",
+      ],
+    });
+  });
+
   it("validates the winning file, reports shadowed paths, and keeps warnings advisory", async () => {
     await fs.writeFile(path.join(shared, "test", "SKILL.md"), "broken");
     await fs.writeFile(path.join(project, "test", "SKILL.md"), withWarnings);

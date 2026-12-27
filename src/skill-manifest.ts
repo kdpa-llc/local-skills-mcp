@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { isUtf8 } from "node:buffer";
+import { setTimeout } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { mapConcurrent } from "./skill-discovery.js";
 import { parseSkillDocument } from "./skill-document.js";
-import { walkFiles } from "./skill-files.js";
+import { SkillProblem, walkFiles } from "./skill-files.js";
 import {
   optionalFieldProblems,
   validateSkillContent,
@@ -52,37 +53,48 @@ function readHeader(content: Buffer): HashedFile["header"] {
   return { problem: "its frontmatter has a value that JSON cannot represent" };
 }
 
+/** Give an update of a skill, such as a git pull, a moment to finish. */
+const RETRY_DELAYS_MS = [100, 400];
+
 /** Lists the files of a skill with their digests. Hashes a file only once. */
 export class ManifestReader {
-  private hashed = new Map<string, HashedFile>();
+  /** The files of each skill directory, from the last time it was read. */
+  private hashed = new Map<string, Map<string, HashedFile>>();
 
   /**
    * @throws {Error} With a reason that names no path outside the skill, if a
    *   client would refuse the skill
    */
   async read(name: string, dir: string): Promise<SkillManifest> {
-    try {
-      return await this.build(name, dir);
-    } catch (error) {
-      const { code, message } = error as NodeJS.ErrnoException;
-      throw new Error(code ? `its files cannot be read (${code})` : message, {
-        cause: error,
-      });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.build(name, dir);
+      } catch (error) {
+        if (error instanceof SkillProblem) throw error;
+        if (attempt < RETRY_DELAYS_MS.length) {
+          await setTimeout(RETRY_DELAYS_MS[attempt]);
+          continue;
+        }
+        const { code, message } = error as NodeJS.ErrnoException;
+        throw new Error(code ? `its files cannot be read (${code})` : message, {
+          cause: error,
+        });
+      }
     }
   }
 
   private async build(name: string, dir: string): Promise<SkillManifest> {
     const found = await walkFiles(dir, name, MAX_FILES, MAX_SKILL_BYTES);
     if (found.reduce((sum, { bytes }) => sum + bytes, 0) > MAX_SKILL_BYTES)
-      throw new Error("its files are larger than 16 MiB together");
+      throw new SkillProblem("its files are larger than 16 MiB together");
 
+    const known = this.hashed.get(dir);
+    const hashed = new Map<string, HashedFile>();
     let header: HashedFile["header"];
     const files = await mapConcurrent(
       found,
       async ({ path, revision, read }) => {
-        // Two skills can link to the same file, so keep them apart.
-        const key = `${dir}\0${path}`;
-        let file = this.hashed.get(key);
+        let file = known?.get(path);
         if (file?.revision !== revision) {
           const { content, revision: current } = await read();
           file = {
@@ -91,18 +103,19 @@ export class ManifestReader {
             size: content.length,
             ...(path === "SKILL.md" && { header: readHeader(content) }),
           };
-          this.hashed.set(key, file);
         }
+        hashed.set(path, file);
         header ??= file.header;
         return { path, digest: file.digest, size: file.size };
       }
     );
+    this.hashed.set(dir, hashed);
     // A disk that ignores case also finds a file named "skill.md".
-    if (!header) throw new Error("its main file must be named SKILL.md");
-    if ("problem" in header) throw new Error(header.problem);
+    if (!header) throw new SkillProblem("its main file must be named SKILL.md");
+    if ("problem" in header) throw new SkillProblem(header.problem);
     const { frontmatter } = header;
     if (frontmatter.name !== name)
-      throw new Error(
+      throw new SkillProblem(
         `its name "${frontmatter.name}" differs from its directory`
       );
     return { frontmatter, files };

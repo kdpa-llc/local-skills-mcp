@@ -5,6 +5,7 @@ import {
   serveStdio,
   type StdioServerHandle,
 } from "@modelcontextprotocol/server/stdio";
+import { StdioTransport } from "./stdio.js";
 import path from "path";
 import fs from "fs";
 import {
@@ -578,7 +579,10 @@ export class LocalSkillsServer {
         if (era === "modern") this.startWatching();
         return this.server;
       },
-      { onerror: (error) => console.error("[MCP Error]", error) }
+      {
+        transport: new StdioTransport(),
+        onerror: (error) => console.error("[MCP Error]", error),
+      }
     );
     console.error(`Local Skills MCP Server v${VERSION} running on stdio`);
     console.error(

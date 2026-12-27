@@ -8,7 +8,7 @@ import {
   SKILLS_EXTENSION_ID,
 } from "@modelcontextprotocol/core/ext/skills";
 import { cursorOffset, invalidParams, nextCursor } from "./mcp-catalog.js";
-import { DEFAULT_LIMIT, makePage, MAX_LIMIT } from "./pagination.js";
+import { DEFAULT_LIMIT, MAX_LIMIT } from "./pagination.js";
 import { mapConcurrent } from "./skill-discovery.js";
 import type { SkillLoader } from "./skill-loader.js";
 import { ManifestReader, type SkillManifest } from "./skill-manifest.js";
@@ -30,6 +30,27 @@ function entry(name: string, { frontmatter, files }: SkillManifest): Skill {
       size,
     })),
   };
+}
+
+type Position = { rank: number; name: string };
+
+/**
+ * Continue after the last skill of a page. An offset would repeat a skill when
+ * a new one appears before it, and clients then refuse the whole list.
+ */
+function isAfter(cursor?: string): (skill: Position) => boolean {
+  if (cursor === undefined) return () => true;
+  const [, rank, encoded] = /^skill-list:(\d+):(.+)$/.exec(cursor) ?? [];
+  let last: string;
+  try {
+    last = decodeURIComponent(encoded);
+  } catch {
+    throw invalidParams("Invalid cursor for skill-list");
+  }
+  if (!rank) throw invalidParams("Invalid cursor for skill-list");
+  return (skill) =>
+    skill.rank < Number(rank) ||
+    (skill.rank === Number(rank) && skill.name.localeCompare(last) > 0);
 }
 
 /**
@@ -54,14 +75,11 @@ export function registerNativeSkills(server: Server, loader: SkillLoader) {
     "skills/list",
     { params: ListSkillsRequestParamsSchema },
     async ({ cursor }) => {
-      const offset = cursorOffset("skill-list", cursor);
-      const all = await loader.listSkillLocations();
-      const { results, nextOffset } = makePage(
-        all.slice(offset, offset + DEFAULT_LIMIT),
-        all.length,
-        offset
-      );
-      const skills = await mapConcurrent(results, async ({ name, path }) => {
+      const after = isAfter(cursor);
+      const rest = (await loader.listSkillLocations()).filter(after);
+      const page = rest.slice(0, DEFAULT_LIMIT);
+      const last = page.at(-1);
+      const skills = await mapConcurrent(page, async ({ name, path }) => {
         try {
           return entry(name, await manifests.read(name, path));
         } catch (error) {
@@ -70,7 +88,10 @@ export function registerNativeSkills(server: Server, loader: SkillLoader) {
       });
       return {
         skills: skills.filter((skill) => skill !== undefined),
-        ...nextCursor("skill-list", nextOffset),
+        ...(last &&
+          rest.length > page.length && {
+            nextCursor: `skill-list:${last.rank}:${encodeURIComponent(last.name)}`,
+          }),
         ...UNCACHED,
       };
     }

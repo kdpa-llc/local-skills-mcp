@@ -232,7 +232,8 @@ announces new and edited skills while a session is open.
 - It keeps the first 100 skills of each server. Directories with the highest
   priority come first. `search_skills` still finds the rest.
 - A skill must follow the [Agent Skills format](https://agentskills.io/specification), so its `name`
-  must match its folder. `--check` points out what to fix.
+  must match its folder. `--check --native-skills` shows which skills are left
+  out and why.
 
 See [native skills](docs/API.md#native-skills) for the details.
 

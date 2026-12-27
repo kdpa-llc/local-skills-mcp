@@ -196,8 +196,20 @@ describe("native skills", () => {
       "a-shared",
     ]);
     expect(last.nextCursor).toBeUndefined();
-    for (const cursor of ["skill-list:0", "resources:50", "50", "files:1"])
+    for (const cursor of [
+      "resources:50",
+      "50",
+      "skill-list:1",
+      "skill-list:x:z-100",
+      "skill-list:1:%E0",
+    ])
       await expect(listPage(cursor)).rejects.toMatchObject(INVALID);
+
+    // A new skill before the cursor must not repeat an earlier one, because a
+    // strict client then refuses the whole list.
+    await add("a-first");
+    const again = await listPage(first.nextCursor);
+    expect(again.skills).toEqual(last.skills);
   });
 
   it("leaves out skills that clients refuse and says why once", async () => {
@@ -224,6 +236,11 @@ describe("native skills", () => {
       Array.from({ length: 512 }, (_, i) => i),
       (i) => fs.writeFile(path.join(many, `${i}.md`), "")
     );
+    const tangled = await add("tangled");
+    await mapConcurrent(
+      Array.from({ length: 1025 }, (_, i) => i),
+      (i) => fs.symlink("missing", path.join(tangled, `${i}`))
+    );
 
     const reasons: Record<string, string> = {
       renamed: 'its name "other-name" differs from its directory',
@@ -235,7 +252,8 @@ describe("native skills", () => {
       endless: "a value that JSON cannot represent",
       infinite: "a value that JSON cannot represent",
       large: "larger than 16 MiB together",
-      many: "more than 512 files or folders",
+      many: "more than 512 files, or too many",
+      tangled: "more than 512 files, or too many",
     };
     for (let repeat = 0; repeat < 2; repeat++) {
       const { skills, invalid } = await host.list();
@@ -260,6 +278,59 @@ describe("native skills", () => {
     await add("renamed");
     expect((await host.list()).skills).toHaveLength(2);
     expect(messages()).toHaveLength(Object.keys(reasons).length + 1);
+  });
+
+  it("waits for a skill that changes while it is listed", async () => {
+    const folder = await add("busy", { "a.md": "old" });
+    const file = path.join(folder, "a.md");
+    const lstat = fs.lstat.bind(fs);
+    let deleted = false;
+    vi.spyOn(fs, "lstat").mockImplementation(
+      async (...args: Parameters<typeof fs.lstat>) => {
+        if (!deleted && path.basename(String(args[0])) === "a.md") {
+          deleted = true;
+          await fs.rm(file);
+        }
+        return lstat(...args);
+      }
+    );
+    const [skill] = (await host.list()).skills;
+    expect(deleted).toBe(true);
+    expect(skill.resources).toHaveLength(1);
+    expect(messages()).toEqual([]);
+  });
+
+  it("refuses a reply that would make clients drop the connection", async () => {
+    const mebibyte = 1024 * 1024;
+    await add("heavy", {
+      "small.bin": Buffer.alloc(7 * mebibyte, 0xff),
+      "large.bin": Buffer.alloc(8 * mebibyte, 0xff),
+      // Each NUL would take six bytes in a JSON string.
+      "zeros.dat": Buffer.alloc(100),
+    });
+    const [skill] = (await host.list()).skills;
+    await host.read(skill, uriOf("heavy", "small.bin"));
+    expect(await host.read(skill, uriOf("heavy", "zeros.dat"))).toMatchObject({
+      bytes: new Uint8Array(100),
+    });
+    await expect(
+      client.readResource({ uri: uriOf("heavy", "large.bin") })
+    ).rejects.toMatchObject({
+      ...INVALID,
+      message: expect.stringContaining("too large to send"),
+    });
+  });
+
+  it("serves exactly the files that it lists", async () => {
+    // Windows would read the colon as a drive or a data stream.
+    if (process.platform === "win32") return;
+    await add("colon", { "q:a.md": "root", "refs/q:a.md": "nested" });
+    const [skill] = (await host.list()).skills;
+    expect(skill.resources).toHaveLength(2);
+    await host.read(skill, uriOf("colon", "refs/q%3Aa.md"));
+    await expect(
+      client.readResource({ uri: uriOf("colon", "q%3Aa.md") })
+    ).rejects.toMatchObject(INVALID);
   });
 
   it("requires the exact file name SKILL.md on disks that ignore case", async () => {

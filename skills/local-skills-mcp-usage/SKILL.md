@@ -133,8 +133,8 @@ With `--resources` a user can attach the raw skill Markdown in a resource
 picker or follow a link from `list_skill_files` to a supporting file.
 With `--native-skills`, Claude Code 2.1.331 or later loads the skills as its own
 commands, named `/<server>:<skill>`. Combine it with `--compact` and `--only-dir`
-so that no skill is listed twice. If a skill is missing there, run `--check` and
-fix its warnings. The `name` must match the folder.
+so that no skill is listed twice. If a skill is missing there, run
+`--check --native-skills` for the reason. The `name` must match the folder.
 Add `--watch` for clients that support menu change notifications. The default
 interval is five seconds. A compact server without either picker needs no polling.
 
