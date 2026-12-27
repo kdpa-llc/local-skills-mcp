@@ -32,7 +32,8 @@ checkout. Cite the file and function behind each answer.
    and browse supporting files. `src/types.ts` describes the data structures.
 4. `src/skill-discovery.ts` probes siblings concurrently, then applies results
    in traversal order. `src/skill-document.ts` parses YAML for the loader and
-   validator. `src/skill-search.ts` scores matching metadata. `src/pagination.ts`
+   validator. `src/skill-search.ts` scores matching metadata, using the word rules in
+   `src/search-terms.ts`. `src/pagination.ts`
    defines page limits and continuation offsets.
 
 ## Explain discovery and overrides

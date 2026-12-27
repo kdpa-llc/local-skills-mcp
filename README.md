@@ -126,9 +126,11 @@ is a display title and can differ from that key. Both `name` and `description`
 must be non-empty strings. Quote values containing a colon followed by a space.
 
 The authoring checks expect a lowercase name with digits and single hyphens
-(up to 64 characters), a description of up to 1024 characters, and no extra
-keys. Loading accepts free-form display titles and extra keys. Headers can use
-LF or CRLF and an optional UTF-8 BOM. The header limit is 64 KiB.
+(up to 64 characters) and a description of up to 1024 characters. The other
+[Agent Skills fields](https://agentskills.io/specification) are optional. Any
+other key gives a warning, because some clients ignore or reject it. Loading
+accepts free-form display titles and all keys. Headers can use LF or CRLF and
+an optional UTF-8 BOM. The header limit is 64 KiB.
 
 ```bash
 local-skills-mcp --only-dir ./skills --check
@@ -147,7 +149,9 @@ local-skills-mcp --only-dir ./skills --search "commit message" --json
 local-skills-mcp --only-dir ./skills --show commit-helper
 ```
 
-Search matches any term by default. Add `--match all` to require every term
+Search matches any term by default and lists the best match first. It skips
+words such as "how" and "the" and matches common English endings, so
+"dashboards" finds a dashboard skill. Add `--match all` to require every term
 across the name, title and description. Use `--match phrase` to find the
 complete phrase within one field. The MCP tool accepts the same `match` values.
 

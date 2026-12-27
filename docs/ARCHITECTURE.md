@@ -44,7 +44,8 @@ flowchart LR
 | [skill-loader.ts](../src/skill-loader.ts)                     | Registry ownership, lookup, refresh and metadata reuse                            |
 | [skill-discovery.ts](../src/skill-discovery.ts)               | Bounded filesystem work, group traversal, duplicate resolution and file revisions |
 | [skill-document.ts](../src/skill-document.ts)                 | YAML delimiters, metadata-only reads and prompt loading                           |
-| [skill-search.ts](../src/skill-search.ts)                     | Unicode matching, ranking and excerpts                                            |
+| [skill-search.ts](../src/skill-search.ts)                     | Match modes, ranking and excerpts                                                 |
+| [search-terms.ts](../src/search-terms.ts)                     | Query words, English endings and word matching                                    |
 | [pagination.ts](../src/pagination.ts)                         | Shared limits and continuation offsets                                            |
 | [skill-files.ts](../src/skill-files.ts)                       | Relative path handling, directory listings and bounded text reads                 |
 | [skill-validator.ts](../src/skill-validator.ts)               | Authoring errors and warnings                                                     |
@@ -156,9 +157,10 @@ or removed link invalidates the index. Linked entries are checked for cycles
 on each lookup. A targeted lookup never replaces a complete catalog.
 
 Keyword searches fold case and normalize Unicode once per cached summary.
-A weak map lets that derived text expire with the summary. The scorer checks
-word boundaries around matches and skips the rest of a word after a partial
-hit. It does not retain query strings or results. `all` and `phrase` filter the
+A weak map lets that derived text expire with the summary. The scorer looks for
+each term's stem, checks the word around each hit and skips the rest of that
+word. A second pass weighs the terms by how many skills mention them. It does
+not retain query strings or results. `all` and `phrase` filter the
 same ranked results before paging.
 
 The header reader decodes UTF-8 in 4 KiB chunks, stopping at a complete closing

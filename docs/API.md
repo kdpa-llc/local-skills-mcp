@@ -43,13 +43,22 @@ A match on any
 search term can produce a result. Ties use alphabetical order. Prompt bodies
 and reference files are outside the search.
 
+A whole word counts most, then the same word with another common English
+ending, such as "tests" for "testing", and then part of a longer word. A term
+that few skills mention counts more than a term most of them share. A skill
+that matches more of the query ranks above one that matches a single term.
+Function words such as "how", "a" and "the" are skipped unless the query has
+no other words. A one or two letter term such as "PR" has to be a word of its
+own. These rules cover English endings and function words. Other languages
+match as written.
+
 To narrow results, set `match` and keep it the same on subsequent pages.
 
-| `match`  | Meaning                                                                                              |
-| -------- | ---------------------------------------------------------------------------------------------------- |
-| `any`    | Default. Include a hit on the query or any of its terms.                                             |
-| `all`    | Require every term. A term can occur inside a word, and different fields can supply different terms. |
-| `phrase` | Require the complete query as a literal substring of one field. Punctuation counts.                  |
+| `match`  | Meaning                                                                                |
+| -------- | -------------------------------------------------------------------------------------- |
+| `any`    | Default. Include a hit on the query or any of its terms.                               |
+| `all`    | Require every term except function words. Different fields can supply different terms. |
+| `phrase` | Require the complete query as a literal substring of one field. Punctuation counts.    |
 
 For example, `{"query":"release notes","match":"all"}` can find a folder
 named `release` with `notes` in its description. Use `"match":"phrase"`
@@ -228,11 +237,22 @@ must be enclosed by `---` lines. An optional UTF-8 BOM, LF or CRLF line endings
 and a final delimiter at EOF are supported. The header, including delimiters,
 can occupy up to 64 KiB.
 
-The validator checks for a kebab-case `name` up to 64 characters, a non-empty
-`description` up to 1024 characters without angle brackets, reserved tool names
-and unexpected keys. It warns about descriptions under 50 characters, missing
-“Use when” phrases and an empty body. Loading requires non-empty strings for
-both fields and permits extra metadata and free-form titles.
+Errors cover a missing `name` or `description`, a `name` that is not kebab-case
+or is over 64 characters, a reserved tool name, and a `description` over 1024
+characters.
+
+Everything else is a warning and leaves `valid` as `true`. Warnings cover
+
+- a `name` that differs from the directory name
+- a `description` under 50 characters, with angle brackets, or without a phrase
+  that says when to use the skill
+- a `license`, `compatibility` or `metadata` value of the wrong type or length
+- keys outside the [Agent Skills format](https://agentskills.io/specification),
+  such as `argument-hint`, which some clients ignore or reject
+- an empty body
+
+Loading requires non-empty strings for `name` and `description`. It permits
+any other key and free-form titles.
 
 ### evaluate_skill
 

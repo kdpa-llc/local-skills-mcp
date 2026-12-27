@@ -1,5 +1,13 @@
 import { foldSkillText } from "./skill-name.js";
 import { makePage } from "./pagination.js";
+import {
+  allowsPartial,
+  findTerm,
+  searchTerms,
+  startsWord,
+  wordEnd,
+  type TermHit,
+} from "./search-terms.js";
 import type { SkillSearchResult, SkillSearchPage } from "./types.js";
 
 const MAX_DESCRIPTION_CHARS = 240;
@@ -11,10 +19,6 @@ export interface SkillSummary extends SkillSearchResult {
 /** The exact line a non-compact get_skill tool advertises. */
 export function descriptionLine({ name, description }: SkillSummary): string {
   return description ? `- ${name}: ${excerpt(description, 1024)}` : `- ${name}`;
-}
-
-function tokens(text: string): Set<string> {
-  return new Set(text.match(/[\p{L}\p{M}\p{N}]+/gu));
 }
 
 export type SkillMatchMode = "any" | "all" | "phrase";
@@ -49,24 +53,25 @@ function fieldsFor(skill: SkillSummary) {
   return fields;
 }
 
-// Reward a whole word even if the first occurrence was only a substring.
-// Adjacent code points may span two UTF-16 code units.
-function wholeWord(text: string, term: string, first: number): boolean {
-  const suffix = /[\p{L}\p{M}\p{N}]+/uy;
-  let at = first;
-  while (at >= 0) {
-    const end = at + term.length;
-    suffix.lastIndex = end;
-    if (suffix.test(text)) {
-      // All further occurrences inside this word are partial too.
-      at = text.indexOf(term, suffix.lastIndex);
-    } else {
-      if (!/[\p{L}\p{M}\p{N}]$/u.test(text.slice(Math.max(0, at - 2), at)))
-        return true;
-      at = text.indexOf(term, end);
-    }
+/** Locate the query as typed. A hit in the middle of a word is weak evidence,
+ * and a very short query needs to be a complete word to count at all. */
+function findPhrase(
+  text: string,
+  phrase: string,
+  literal: boolean
+): { at: number; weight: number } {
+  const first = text.indexOf(phrase);
+  const partial = allowsPartial(phrase);
+  for (let at = first; at >= 0; at = text.indexOf(phrase, at + 1)) {
+    const end = at + phrase.length;
+    if (startsWord(text, at) && (partial || wordEnd(text, end) === end))
+      return { at, weight: 1 };
+    // Continue after this word instead of retrying every offset inside it.
+    at = Math.max(at, wordEnd(text, at) - 1);
   }
-  return false;
+  return first >= 0 && (literal || partial)
+    ? { at: first, weight: 0.1 }
+    : { at: -1, weight: 0 };
 }
 
 /** Keep a late match visible even when most of the description is omitted. */
@@ -123,7 +128,11 @@ export function searchResult(
   };
 }
 
-/** Score the entire metadata, never the prompt body or a truncated snippet. */
+/**
+ * Score the entire metadata, never the prompt body or a truncated snippet.
+ * A term found in few skills says more than one found in most of them, so
+ * weigh each term by how rare it is in this catalog.
+ */
 export function rankedPage(
   skills: SkillSummary[],
   query: string,
@@ -132,57 +141,74 @@ export function rankedPage(
   mode: SkillMatchMode = "any"
 ): SkillSearchPage {
   const phrase = foldSkillText(query).replace(/\s+/g, " ");
-  const terms = tokens(phrase);
-  const matches = [];
+  const terms = searchTerms(phrase);
+  const found = new Array<number>(terms.length).fill(0);
+  const candidates = [];
 
   for (const skill of skills) {
     const { name, title, description } = fieldsFor(skill);
     const exact = name === phrase;
+    const literal = mode === "phrase";
+    const inName = findPhrase(name, phrase, literal);
+    const inTitle = findPhrase(title, phrase, literal);
+    const inDescription = findPhrase(description, phrase, literal);
 
-    let score = 0;
+    let score = 15 * inDescription.weight;
     if (exact) score += 100;
-    else if (name.startsWith(phrase)) score += 50;
-    else if (name.includes(phrase)) score += 30;
+    else if (inName.weight) score += (inName.at ? 30 : 50) * inName.weight;
     else if (title === phrase) score += 25;
-    else if (title.includes(phrase)) score += 18;
+    else score += 18 * inTitle.weight;
+    if (literal && !score) continue;
 
-    const phraseIndex = description.indexOf(phrase);
-    let match = phraseIndex;
-    let length = phraseIndex < 0 ? 0 : phrase.length;
-    if (phraseIndex >= 0) score += 15;
+    const hits = terms.map((term) => {
+      const named = findTerm(name, term);
+      return {
+        label: named
+          ? 20 * named.weight
+          : 9 * (findTerm(title, term)?.weight ?? 0),
+        text: findTerm(description, term),
+      };
+    });
+    const matched = hits.map(({ label, text }) => label > 0 || !!text);
+    if (mode === "all" && !matched.every(Boolean)) continue;
+    if (!score && !matched.some(Boolean)) continue;
+    matched.forEach((hit, i) => hit && found[i]++);
 
-    if (mode === "phrase" && !score) continue;
-    for (const term of terms) {
-      const nameAt = name.indexOf(term);
-      const titleAt = nameAt < 0 ? title.indexOf(term) : -1;
-      const index = description.indexOf(term);
-      if (mode === "all" && nameAt < 0 && titleAt < 0 && index < 0) {
-        score = 0;
-        break;
-      }
-      if (nameAt >= 0) score += wholeWord(name, term, nameAt) ? 20 : 10;
-      else if (titleAt >= 0) score += wholeWord(title, term, titleAt) ? 9 : 5;
-      if (index >= 0) {
-        score += wholeWord(description, term, index) ? 6 : 3;
-        if (phraseIndex < 0 && (match < 0 || index < match)) {
-          match = index;
-          length = term.length;
-        }
-      }
-    }
+    let first: Pick<TermHit, "at" | "length"> = {
+      at: inDescription.at,
+      length: inDescription.at < 0 ? 0 : phrase.length,
+    };
+    if (first.at < 0)
+      for (const { text } of hits)
+        if (text && (first.at < 0 || text.at < first.at)) first = text;
 
-    if (score) {
-      matches.push({
-        // A copied directory key wins even if several keys normalize alike.
-        exact: skill.name === query ? 2 : exact ? 1 : 0,
-        score,
-        skill,
-        match,
-        length,
-        foldedLength: description.length,
-      });
-    }
+    candidates.push({
+      // A copied directory key wins even if several keys normalize alike.
+      exact: skill.name === query ? 2 : exact ? 1 : 0,
+      score,
+      hits,
+      skill,
+      first,
+      foldedLength: description.length,
+    });
   }
+
+  // Scale from 0 to 1, where 1 is a term that only one skill mentions. Leave
+  // out terms that no skill mentions, since they can't tell skills apart.
+  const rarity = (count: number) =>
+    Math.log(1 + (skills.length - count + 0.5) / (count + 0.5));
+  const weights = found.map((count) => count && rarity(count) / rarity(1));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const matches = candidates.map(({ hits, score, ...match }) => {
+    let points = 0;
+    let covered = 0;
+    hits.forEach(({ label, text }, i) => {
+      points += weights[i] * (label + 6 * (text?.weight ?? 0));
+      if (label || text) covered += weights[i];
+    });
+    // Prefer a skill that matches most of the query to a strong partial match.
+    return { ...match, score: score + (points && (points * covered) / total) };
+  });
 
   matches.sort(
     (a, b) =>
@@ -192,8 +218,8 @@ export function rankedPage(
   );
   const page = matches.slice(offset, offset + size);
   return makePage(
-    page.map(({ skill, match, length, foldedLength }) =>
-      searchResult(skill, match, length, foldedLength)
+    page.map(({ skill, first, foldedLength }) =>
+      searchResult(skill, first.at, first.length, foldedLength)
     ),
     matches.length,
     offset
