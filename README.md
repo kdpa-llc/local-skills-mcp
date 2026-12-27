@@ -205,6 +205,14 @@ reconnect. Choose a skill by its directory name and optionally supply a
 message. This mode works alongside `--compact` and `--no-eval`. See the
 [prompt API](docs/API.md#mcp-prompts).
 
+### Keep a skill for direct requests
+
+Add `disable-model-invocation: true` to the YAML header of a skill that an agent
+should not start by itself, such as a deployment. Agents no longer see it in the
+skill list, search results or resource menu. Ask for it by name, or choose it
+from the prompt menu. `--list` still shows it. See
+[how each tool treats it](docs/API.md#skills-only-a-person-may-start).
+
 ### Attach a document
 
 Use `--resources` for clients with a resource picker. Select a skill to open

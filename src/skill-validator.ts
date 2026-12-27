@@ -119,6 +119,9 @@ export function validateSkillContent(
     (!metadata || typeof metadata !== "object" || Array.isArray(metadata))
   )
     warnings.push("metadata should be a map of names to values");
+  const manual = parsed.frontmatter["disable-model-invocation"];
+  if (manual !== undefined && typeof manual !== "boolean")
+    warnings.push("disable-model-invocation should be true or false");
   const extra = Object.keys(parsed.frontmatter).filter(
     (key) => !STANDARD_FIELDS.has(key)
   );

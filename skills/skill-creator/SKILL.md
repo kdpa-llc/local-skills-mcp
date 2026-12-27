@@ -72,6 +72,12 @@ Based on **Anthropic's Claude Skills best practices**, descriptions should help 
 - ❌ "A testing expert" (doesn't explain what it does or when to use)
 - ❌ "General programming assistant" (too generic, no specific use case)
 
+### Skills Only a Person May Start
+
+If a skill has side effects and the user wants to decide when it runs, add
+`disable-model-invocation: true` to the YAML header. Agents then no longer see
+it in the skill list or search results. The user asks for it by name.
+
 ## Skill Content Best Practices
 
 ### 1. Clear Role Definition

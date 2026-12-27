@@ -102,6 +102,33 @@ A text-only client can use the continuation hint. An offset past the end
 returns an empty list and the current total. Each page reflects a new scan.
 If files change while paging, restart at 0 for a fresh traversal.
 
+### Skills only a person may start
+
+Set `disable-model-invocation: true` in the YAML header of a skill that an
+agent should not choose for itself, such as a deployment. Claude Code uses the
+[same field](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill).
+
+```yaml
+---
+name: deploy
+description: Deploys the current branch to production.
+disable-model-invocation: true
+---
+```
+
+| Where                                               | What happens                                                    |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| `get_skill` list, `search_skills`, `resources/list` | The skill is left out                                           |
+| `get_skill` with the exact name                     | Loads, with a line that tells the agent to act only on request  |
+| Suggestions for a missing name                      | Offered only if the requested name is almost the same           |
+| Name completion for resources                       | Suggested, because a person types the name                      |
+| `prompts/list` and `prompts/get`                    | Available, because a person chooses the prompt                  |
+| `--list` and `--search`                             | Shown with "(only on request)". JSON has a field for it instead |
+
+A skill stays out of the lists even if the rest of its header is broken. This
+keeps an agent from picking the skill by accident. It is not access
+control. An agent that knows the name can still read the files.
+
 ### get_skill
 
 ```json
@@ -260,6 +287,7 @@ Everything else is a warning and leaves `valid` as `true`. Warnings cover
 - a `description` under 50 characters, with angle brackets, or without a phrase
   that says when to use the skill
 - a `license`, `compatibility` or `metadata` value of the wrong type or length
+- a `disable-model-invocation` value other than `true` or `false`
 - keys outside the [Agent Skills format](https://agentskills.io/specification),
   such as `argument-hint`, which some clients ignore or reject
 - an empty body
@@ -438,7 +466,10 @@ console.log(skill.title, skill.content);
 | `getSkillsPaths()`                                     | Synchronous copy of configured roots                                                        |
 
 The optional `match` parameter takes a `SkillMatchMode` (`"any"`, `"all"` or
-`"phrase"`). All methods other than `getSkillsPaths` return promises. Lookup and read failures
+`"phrase"`). Skills, metadata, summaries and search results have
+`disableModelInvocation: true` when only a person may start the skill. The
+methods include those skills. Pass `true` as the fifth argument of
+`searchSkillsPage` to leave them out. All methods other than `getSkillsPaths` return promises. Lookup and read failures
 throw errors. Discovery tolerates missing roots. For detailed diagnostics, use
 `checkSkills`.
 

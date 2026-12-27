@@ -121,7 +121,8 @@ export function describeTools(
     {
       name: "search_skills",
       description:
-        "Find skills by name, title or description. Omit query to browse alphabetically. Pass the next offset with the same query and match mode to continue.",
+        "Find skills by name, title or description. Omit query to browse alphabetically. Pass the next offset with the same query and match mode to continue. " +
+        "Skills that only the user may start are left out. If the user names a skill that is missing here, pass that exact name to get_skill.",
       annotations: localRead,
       inputSchema: {
         type: "object",

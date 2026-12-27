@@ -82,11 +82,12 @@ sequenceDiagram
     S-->>C: Markdown instructions
 ```
 
-With `--prompts` a client can also call `prompts/list`, which uses the same
-paged catalog as an unfiltered search. `prompts/get` loads the current skill
+With `--prompts` a client can also call `prompts/list`, which pages through
+every skill, including those only a person may start. `prompts/get` loads the current skill
 and appends an optional task. Both operations respect root precedence.
 
-With `--resources`, `resources/list` also uses paged metadata. Resource URIs
+With `--resources`, `resources/list` returns the same pages as an unfiltered
+search. Resource URIs
 carry the logical skill name and percent-encoded path segments. These are
 validated before resolution so a URL parser cannot remove a traversal segment.
 `resources/read` uses the same checked file handle as `get_skill_file` and
@@ -139,17 +140,18 @@ read is retried on the next request. Prompt bodies and reference contents
 are never cached. Filesystems that preserve all revision fields across an edit
 can produce a stale description. A direct load always reads the file afresh.
 
-| Operation               | Work performed                                                                                                        |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Compact `tools/list`    | No discovery or file reads                                                                                            |
-| Default `tools/list`    | Scan and load missing or changed headers for all entries                                                              |
-| Unfiltered search       | Scan, sort and page the names before loading headers                                                                  |
-| Keyword search          | Scan and score complete metadata, then return short excerpts                                                          |
-| Direct flat lookup      | Probe exact names in priority order, starting with the last root. Fall back to a full scan for suggestions on a miss. |
-| Direct recursive lookup | Rescan so new groups and ancestor manifests take effect immediately                                                   |
-| `get_skill`             | Read the current prompt from its resolved location                                                                    |
-| `list_skill_files`      | Check links in one directory and look up ordinary file sizes for the requested page                                   |
-| `get_skill_file`        | Read a bounded UTF-8 file through a checked file handle                                                               |
+| Operation                           | Work performed                                                                                                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Compact `tools/list`                | No discovery or file reads                                                                                                                                                |
+| Default `tools/list`                | Scan and load missing or changed headers for all entries                                                                                                                  |
+| Unfiltered search, `resources/list` | Scan and load missing or changed headers to leave out skills only a person may start                                                                                      |
+| Prompt menu, `--list`               | Scan, sort and page the names before loading headers                                                                                                                      |
+| Keyword search                      | Scan and score complete metadata, then return short excerpts                                                                                                              |
+| Direct flat lookup                  | Probe exact names in priority order, starting with the last root. On a miss, scan everything and suggest close names, or load the headers and list what an agent may use. |
+| Direct recursive lookup             | Rescan so new groups and ancestor manifests take effect immediately                                                                                                       |
+| `get_skill`                         | Read the current prompt from its resolved location                                                                                                                        |
+| `list_skill_files`                  | Check links in one directory and look up ordinary file sizes for the requested page                                                                                       |
+| `get_skill_file`                    | Read a bounded UTF-8 file through a checked file handle                                                                                                                   |
 
 Direct requests in the same turn share a set of names. A pending full scan
 takes priority. Otherwise the loader indexes each flat root by its directory

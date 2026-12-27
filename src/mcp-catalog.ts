@@ -2,7 +2,8 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { DEFAULT_LIMIT } from "./pagination.js";
 import type { SkillLoader } from "./skill-loader.js";
 
-/** The prompt and resource menus use the same ordered, metadata-only pages. */
+/** The prompt and resource menus use the same ordered, metadata-only pages.
+ * People choose prompts, while some clients let the model list resources. */
 export async function menuPage(
   loader: SkillLoader,
   kind: "prompt" | "resource",
@@ -19,7 +20,9 @@ export async function menuPage(
   const { results, nextOffset } = await loader.searchSkillsPage(
     undefined,
     DEFAULT_LIMIT,
-    offset
+    offset,
+    "any",
+    kind === "resource"
   );
   return {
     results,

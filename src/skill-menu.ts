@@ -1,4 +1,8 @@
-import { descriptionLine, type SkillSummary } from "./skill-search.js";
+import {
+  descriptionLine,
+  offeredToAgents,
+  type SkillSummary,
+} from "./skill-search.js";
 
 /** About 4,000 tokens. Claude Code cuts the description of a tool found through
  * tool search at 16,384 characters, which used to hide the end of a long list
@@ -20,9 +24,14 @@ export function menuSize(chars = DEFAULT_MENU_CHARS): number {
 /**
  * List the catalog for a tool description. When it is too long, give every
  * skill the same shorter limit, then fall back to names, and only then leave
- * skills out. Say what is missing so the model knows to search.
+ * skills out. Say what is missing so the model knows to search. Skills that
+ * only a person may start are never listed.
  */
-export function skillMenu(skills: SkillSummary[], maxChars: number): string {
+export function skillMenu(catalog: SkillSummary[], maxChars: number): string {
+  if (!catalog.length) return "No skills currently available.";
+  const skills = catalog.filter(offeredToAgents);
+  if (!skills.length)
+    return "Only the user may start the installed skills. Wait until they ask for one by name.";
   const render = (heading: string, limit: number) =>
     [heading, ...skills.map((skill) => descriptionLine(skill, limit))].join(
       "\n"

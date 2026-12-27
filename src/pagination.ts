@@ -58,8 +58,9 @@ export function formatSearchPage(
     text = `No skills at offset ${page.offset}. Total matches: ${page.total}.`;
   } else {
     const header = term ? "Matching skills" : "Available skills";
-    const lines = skills.map(({ name, description }) =>
-      description ? `- ${name}: ${description}` : `- ${name}`
+    const lines = skills.map(
+      ({ name, description, disableModelInvocation }) =>
+        `- ${name}${disableModelInvocation ? " (only on request)" : ""}${description ? `: ${description}` : ""}`
     );
     text = `${header} (${skills.length}):\n${lines.join("\n")}`;
   }

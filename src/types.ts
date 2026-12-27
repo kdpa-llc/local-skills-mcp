@@ -4,6 +4,8 @@
 export interface SkillMetadata {
   name: string;
   description: string;
+  /** True when only a person may start the skill. Absent otherwise. */
+  disableModelInvocation?: boolean;
 }
 
 /**
@@ -16,6 +18,8 @@ export interface Skill {
   content: string;
   path: string;
   source: string; // Which directory the skill came from
+  /** True when only a person may start the skill. Absent otherwise. */
+  disableModelInvocation?: boolean;
 }
 
 /**
@@ -43,6 +47,8 @@ export interface SkillSearchResult {
   name: string;
   description: string;
   source: string;
+  /** True when only a person may start the skill. Absent otherwise. */
+  disableModelInvocation?: boolean;
 }
 
 /** One page from a single scan. Offsets are zero-based. */

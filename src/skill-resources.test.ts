@@ -47,7 +47,7 @@ describe("read-only skill resources", () => {
     await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
   });
 
-  it("lists one page of metadata, including malformed documents, without local paths", async () => {
+  it("lists pages of metadata, including malformed documents, without local paths", async () => {
     const names = Array.from(
       { length: 51 },
       (_, i) => "skill-" + String(i).padStart(2, "0")
@@ -56,7 +56,8 @@ describe("read-only skill resources", () => {
     await fs.writeFile(path.join(primary, names[0], "SKILL.md"), "bad header");
     const open = vi.spyOn(fs, "open");
     const first = await client.listResources();
-    expect(open).toHaveBeenCalledTimes(50);
+    // Every header says whether its skill belongs in the menu.
+    expect(open).toHaveBeenCalledTimes(51);
     expect(first.resources.map(({ name }) => name)).toEqual(names.slice(0, 50));
     expect(first.resources[0]).toEqual({
       name: "skill-00",
@@ -69,7 +70,8 @@ describe("read-only skill resources", () => {
     const last = await client.listResources({ cursor: first.nextCursor });
     expect(last.resources.map(({ name }) => name)).toEqual(["skill-50"]);
     expect(last.nextCursor).toBeUndefined();
-    expect(open).toHaveBeenCalledTimes(51);
+    // Only the malformed header is read again.
+    expect(open).toHaveBeenCalledTimes(52);
     expect(
       (await client.readResource({ uri: first.resources[0].uri })).contents[0]
     ).toMatchObject({ text: "bad header" });

@@ -289,18 +289,17 @@ export class LocalSkillsServer {
         // Some clients cut long descriptions, so keep the advice above the list.
         getSkillDescription =
           "Load the full instructions for a skill using its exact directory name. " +
-          "Call search_skills to find a skill by keyword.";
+          "Call search_skills to find a skill by keyword." +
+          `\n\n${skillMenu(skills, this.menuChars)}`;
 
-        if (skills.length > 0) {
-          getSkillDescription += `\n\n${skillMenu(skills, this.menuChars)}`;
-        } else {
+        if (skills.length === 0) {
           // Say so plainly rather than advertising expertise that is not there,
           // and name the directories that were searched so the gap is fixable.
           const searched =
             this.skillsDirs.length > 0
               ? this.skillsDirs.map((dir) => `- ${dir}`).join("\n")
               : "- (none configured)";
-          getSkillDescription += `\n\nNo skills currently available. Check configured directories:\n${searched}`;
+          getSkillDescription += ` Check configured directories:\n${searched}`;
         }
       }
 
@@ -432,6 +431,11 @@ export class LocalSkillsServer {
       `**Description:** ${skill.description}`,
       `**Source:** ${skill.source}`,
       `**Path:** ${skill.path}`,
+      ...(skill.disableModelInvocation
+        ? [
+            `**Invocation:** Only on request. If the user did not ask for this skill, do not follow it.`,
+          ]
+        : []),
       ``,
       `---`,
       ``,
@@ -455,7 +459,8 @@ export class LocalSkillsServer {
       query,
       limit,
       offset,
-      matchMode(args?.match)
+      matchMode(args?.match),
+      true
     );
     const skills = page.results.map(({ name, description }) => ({
       name,

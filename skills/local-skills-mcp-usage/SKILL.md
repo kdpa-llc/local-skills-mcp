@@ -19,7 +19,9 @@ settings, credentials or private skill contents in output.
    substring within one field.
 2. Call `get_skill` with the exact directory key from the result, for example
    `{"skill_name":"release-notes"}`. Use this key even if the display title is
-   different. Read the instructions before using the skill.
+   different. Read the instructions before using the skill. Search leaves out
+   skills that only the user may start. If the user names one, pass that name
+   directly to `get_skill`.
 3. If the instructions refer to a template or example, use `list_skill_files`
    with the same `skill_name`. Include `relative_path` to browse a subfolder.
    Pass a returned file path straight to `get_skill_file`, for example

@@ -162,7 +162,7 @@ export function findPhrase(
   // Punctuation at either end of the phrase is already an edge.
   const opens = !startsWord(
     phrase,
-    1 + Number(phrase.codePointAt(0)! > 0xffff)
+    1 + Number((phrase.codePointAt(0) ?? 0) > 0xffff)
   );
   const closes = !startsWord(phrase, phrase.length);
   let at = first;

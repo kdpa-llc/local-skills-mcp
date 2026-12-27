@@ -7,8 +7,10 @@ import { foldSkillText, isSkillName, similarSkillNames } from "./skill-name.js";
 import { DEFAULT_LIMIT, makePage, pageSize } from "./pagination.js";
 import path from "path";
 import {
+  hasOnRequestLine,
   parseSkillDocument,
   readSkillMetadata,
+  readSkillPrefix,
   readSkillText,
   requireMetadata,
 } from "./skill-document.js";
@@ -22,6 +24,7 @@ import {
 import {
   descriptionLine,
   matchMode,
+  offeredToAgents,
   type SkillMatchMode,
   rankedPage,
   searchResult,
@@ -40,13 +43,19 @@ import type {
   SkillSearchPage,
 } from "./types.js";
 
-function readSummary([name, skill]: [
-  string,
-  DiscoveredSkill,
-]): Promise<SkillSummary> {
-  // Overlapping searches share the same read and single-line summary.
-  skill.summary ??= readSkillMetadata(path.join(skill.path, "SKILL.md"))
-    .then((metadata) => ({
+async function summarize(
+  name: string,
+  skill: DiscoveredSkill
+): Promise<SkillSummary> {
+  const mark = { disableModelInvocation: true };
+  let content = "";
+  try {
+    content = await readSkillPrefix(
+      path.join(skill.path, "SKILL.md"),
+      "metadata"
+    );
+    const metadata = requireMetadata(parseSkillDocument(content));
+    return {
       name,
       title: metadata.name,
       description: metadata.description
@@ -54,12 +63,27 @@ function readSummary([name, skill]: [
         .trim()
         .normalize("NFC"),
       source: skill.source,
-    }))
-    .catch(() => {
-      // Retry a failed read next time. Malformed skills remain findable by name.
-      delete skill.summary;
-      return { name, title: "", description: "", source: skill.source };
-    });
+      ...(metadata.disableModelInvocation && mark),
+    };
+  } catch {
+    // Retry a failed read next time. Malformed skills remain findable by name.
+    delete skill.summary;
+    return {
+      name,
+      title: "",
+      description: "",
+      source: skill.source,
+      ...(hasOnRequestLine(content) && mark),
+    };
+  }
+}
+
+function readSummary([name, skill]: [
+  string,
+  DiscoveredSkill,
+]): Promise<SkillSummary> {
+  // Overlapping searches share the same read and single-line summary.
+  skill.summary ??= summarize(name, skill);
   return skill.summary;
 }
 
@@ -149,19 +173,20 @@ export class SkillLoader {
     const location = registry.get(skillName);
     if (!location) {
       throw new Error(
-        `Skill ${JSON.stringify(skillName)} not found. ${this.describeAvailableSkills(skillName, registry)}`
+        `Skill ${JSON.stringify(skillName)} not found. ${await this.describeAvailableSkills(skillName, registry)}`
       );
     }
     return location;
   }
 
   /**
-   * Build a human-readable hint listing what is currently available.
+   * Build a human-readable hint listing what is currently available. Count the
+   * skills that only a person may start, but do not name them.
    */
-  private describeAvailableSkills(
+  private async describeAvailableSkills(
     requested: string,
     registry: SkillRegistry
-  ): string {
+  ): Promise<string> {
     const available = Array.from(registry.keys()).sort();
     if (available.length === 0) {
       return `No skills were discovered in: ${this.skillsPaths.join(", ") || "(no directories configured)"}`;
@@ -172,11 +197,16 @@ export class SkillLoader {
       return `Did you mean ${suggestions.map((name) => JSON.stringify(name)).join(" or ")}?`;
 
     const MAX_LISTED = 25;
-    const listed = available.slice(0, MAX_LISTED).join(", ");
-    const remainder = available.length - MAX_LISTED;
+    const listed = (await mapConcurrent(Array.from(registry), readSummary))
+      .filter(offeredToAgents)
+      .map(({ name }) => name)
+      .sort()
+      .slice(0, MAX_LISTED);
+    if (!listed.length) return "Use the exact name of a skill.";
+    const remainder = available.length - listed.length;
     return remainder > 0
-      ? `Available skills: ${listed} (and ${remainder} more)`
-      : `Available skills: ${listed}`;
+      ? `Available skills: ${listed.join(", ")} (and ${remainder} more)`
+      : `Available skills: ${listed.join(", ")}`;
   }
 
   /**
@@ -263,6 +293,9 @@ export class SkillLoader {
         content: document.body,
         path: skillInfo.path,
         source: skillInfo.source,
+        ...(metadata.disableModelInvocation && {
+          disableModelInvocation: true,
+        }),
       };
 
       return skill;
@@ -364,12 +397,16 @@ export class SkillLoader {
     return (await this.searchSkillsPage(query, limit, offset, match)).results;
   }
 
-  /** Return one page plus the total and, if available, the next offset. */
+  /**
+   * Return one page plus the total and, if available, the next offset. Pass
+   * `forAgent` to leave out the skills that only a person may start.
+   */
   async searchSkillsPage(
     query?: string,
     limit = DEFAULT_LIMIT,
     offset = 0,
-    match: SkillMatchMode = "any"
+    match: SkillMatchMode = "any",
+    forAgent = false
   ): Promise<SkillSearchPage> {
     const size = pageSize(limit, offset);
     const mode = matchMode(match);
@@ -378,14 +415,16 @@ export class SkillLoader {
       throw new Error("A query is required for all or phrase matching");
     const registry = await this.refresh();
     const entries = Array.from(registry);
-    if (phrase) {
+    if (phrase || forAgent) {
+      let skills = await mapConcurrent(entries, readSummary);
+      if (forAgent) skills = skills.filter(offeredToAgents);
       // Ranked results sort by relevance and break ties by name.
-      return rankedPage(
-        await mapConcurrent(entries, readSummary),
-        phrase,
-        offset,
-        size,
-        mode
+      if (phrase) return rankedPage(skills, phrase, offset, size, mode);
+      skills.sort((a, b) => a.name.localeCompare(b.name));
+      return makePage(
+        skills.slice(offset, offset + size).map((skill) => searchResult(skill)),
+        skills.length,
+        offset
       );
     }
 

@@ -1,7 +1,11 @@
 import { DEFAULT_LIMIT } from "./pagination.js";
 import type { SkillLoader } from "./skill-loader.js";
 import { DEFAULT_MENU_CHARS, skillMenu } from "./skill-menu.js";
-import { searchResult, type SkillSummary } from "./skill-search.js";
+import {
+  offeredToAgents,
+  searchResult,
+  type SkillSummary,
+} from "./skill-search.js";
 
 export const DEFAULT_WATCH_INTERVAL_MS = 5000;
 
@@ -72,7 +76,10 @@ export function watchCatalog(
       if (notify.tools) await update("tools", skillMenu(skills, menuChars));
       if (notify.prompts) await update("prompts", visiblePages(skills, false));
       if (notify.resources)
-        await update("resources", visiblePages(skills, true));
+        await update(
+          "resources",
+          visiblePages(skills.filter(offeredToAgents), true)
+        );
     } catch (error) {
       if (!stopped) console.error("[MCP] Catalog refresh failed", error);
     } finally {

@@ -14,6 +14,13 @@ export interface SkillSummary extends SkillSearchResult {
   title: string;
 }
 
+/** Skills that a person has to start stay out of every list an agent sees. */
+export function offeredToAgents(skill: {
+  disableModelInvocation?: boolean;
+}): boolean {
+  return !skill.disableModelInvocation;
+}
+
 /** The exact line a non-compact get_skill tool advertises. */
 export function descriptionLine(
   { name, description }: SkillSummary,
@@ -107,6 +114,7 @@ export function searchResult(
       length
     ),
     source: skill.source,
+    ...(skill.disableModelInvocation && { disableModelInvocation: true }),
   };
 }
 
