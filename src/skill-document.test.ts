@@ -144,8 +144,10 @@ describe("SKILL.md across loading, listing, and validation", () => {
     expect(reads).toHaveBeenCalledTimes(4);
     expect(fullReads).not.toHaveBeenCalled();
     expect(handle.fd).toBe(-1);
+  });
 
-    const blank = header + blankLines + " \t\r\n";
+  it("reads past several blank chunks to report an empty body", async () => {
+    const blank = `---\nname: guide\ndescription: ${description}\n---\n${"\n".repeat(12_000)} \t\r\n`;
     await fs.writeFile(file, blank);
     expect(await validateSkillFile(file)).toEqual(validateSkillContent(blank));
     expect((await validateSkillFile(file)).warnings).toContain(

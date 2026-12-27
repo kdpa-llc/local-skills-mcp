@@ -25,10 +25,9 @@ describe("skill menu", () => {
     expect(header).toBe("Available skills, with shortened descriptions:");
     expect(lines).toHaveLength(150);
     expect(lines[0]).toBe("- skill-0000: Short.");
-    const size = lines.join("\n").length;
-    expect(size).toBeLessThanOrEqual(DEFAULT_MENU_CHARS);
+    expect(menu.length).toBeLessThanOrEqual(DEFAULT_MENU_CHARS);
     // One more character per skill would not fit.
-    expect(size).toBeGreaterThan(DEFAULT_MENU_CHARS - 151);
+    expect(menu.length).toBeGreaterThan(DEFAULT_MENU_CHARS - 151);
     expect(new Set(lines.slice(1).map((line) => line.length)).size).toBe(1);
   });
 
@@ -45,9 +44,21 @@ describe("skill menu", () => {
     );
     const partial = skillMenu(catalog(500, "x".repeat(200)), 1000);
     expect(partial).toMatch(
-      /^First 76 of 500 skills, by name only\. Use search_skills to find the others\.\n- skill-0000\n[^]*- skill-0075$/
+      /^First 71 of 500 skills, by name only\. Use search_skills to find the others\.\n- skill-0000\n[^]*- skill-0070$/
     );
   });
+
+  it.each([1000, 1007, 1500, 4000, 16_000])(
+    "never exceeds %i characters, heading included",
+    (limit) => {
+      for (const count of [1, 9, 40, 90, 120, 600])
+        for (const length of [0, 5, 60, 1024]) {
+          const menu = skillMenu(catalog(count, "x".repeat(length)), limit);
+          expect(menu.length).toBeLessThanOrEqual(limit);
+          expect(menu).toContain("- skill-0000");
+        }
+    }
+  );
 
   it("rejects a size that leaves no room for a menu", () => {
     expect(menuSize()).toBe(DEFAULT_MENU_CHARS);

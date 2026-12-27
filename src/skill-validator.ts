@@ -17,7 +17,7 @@ const STANDARD_FIELDS = new Set([
 
 /** Accept the usual ways to say when a skill applies, not only "Use when". */
 const TRIGGER_PHRASE =
-  /\b(?:used?|triggers?|triggered|activates?)\b[^.]{0,40}\b(?:when(?:ever)?|any ?time|before|after|if)\b|\buse (?:this |the )?(?:skill )?(?:for|to|on)\b|\btriggers? (?:with|on)\b/i;
+  /\b(?:used?|triggers?|triggered|activates?)\b[^.]{0,40}\b(?:when(?:ever)?|any ?time|before|after|if)\b|\buse (?:this |the |it )?(?:skill )?(?:for|to|on)\b|\btriggers? (?:with|on)\b/i;
 
 const RESERVED_NAMES = new Set([
   "get_skill",

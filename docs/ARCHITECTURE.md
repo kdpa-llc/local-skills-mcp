@@ -159,8 +159,8 @@ on each lookup. A targeted lookup never replaces a complete catalog.
 
 Keyword searches fold case and normalize Unicode once per cached summary.
 A weak map lets that derived text expire with the summary. The scorer looks for
-each term's stem, checks the word around each hit and skips the rest of that
-word. A second pass weighs the terms by how many skills mention them. It does
+the part of each term that its English endings share, compares the word around
+each hit with the term and skips the rest of that word. A second pass weighs the terms by how many skills mention them. It does
 not retain query strings or results. `all` and `phrase` filter the
 same ranked results before paging.
 

@@ -104,6 +104,7 @@ Tag the release.`);
 
   it.each([
     "This skill should be used when the user asks for a changelog entry.",
+    "Writes changelog entries for a release. Use it for tagged versions only.",
     "Writes changelog entries. Use this skill whenever a release is due.",
     "Writes changelog entries. Use AFTER merging the release pull request.",
     "Writes changelog entries for a release. Use for tagged versions only.",

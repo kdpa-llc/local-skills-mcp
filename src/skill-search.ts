@@ -1,11 +1,9 @@
 import { foldSkillText } from "./skill-name.js";
 import { makePage } from "./pagination.js";
 import {
-  allowsPartial,
+  findPhrase,
   findTerm,
   searchTerms,
-  startsWord,
-  wordEnd,
   type TermHit,
 } from "./search-terms.js";
 import type { SkillSearchResult, SkillSearchPage } from "./types.js";
@@ -56,27 +54,6 @@ function fieldsFor(skill: SkillSummary) {
     searchFields.set(skill, fields);
   }
   return fields;
-}
-
-/** Locate the query as typed. A hit in the middle of a word is weak evidence,
- * and a very short query needs to be a complete word to count at all. */
-function findPhrase(
-  text: string,
-  phrase: string,
-  literal: boolean
-): { at: number; weight: number } {
-  const first = text.indexOf(phrase);
-  const partial = allowsPartial(phrase);
-  for (let at = first; at >= 0; at = text.indexOf(phrase, at + 1)) {
-    const end = at + phrase.length;
-    if (startsWord(text, at) && (partial || wordEnd(text, end) === end))
-      return { at, weight: 1 };
-    // Continue after this word instead of retrying every offset inside it.
-    at = Math.max(at, wordEnd(text, at) - 1);
-  }
-  return first >= 0 && (literal || partial)
-    ? { at: first, weight: 0.1 }
-    : { at: -1, weight: 0 };
 }
 
 /** Keep a late match visible even when most of the description is omitted. */
@@ -165,27 +142,34 @@ export function rankedPage(
     else score += 18 * inTitle.weight;
     if (literal && !score) continue;
 
-    const hits = terms.map((term) => {
-      const named = findTerm(name, term);
-      return {
-        label: named
-          ? 20 * named.weight
-          : 9 * (findTerm(title, term)?.weight ?? 0),
-        text: findTerm(description, term),
-      };
-    });
-    const matched = hits.map(({ label, text }) => label > 0 || !!text);
-    if (mode === "all" && !matched.every(Boolean)) continue;
-    if (!score && !matched.some(Boolean)) continue;
-    matched.forEach((hit, i) => hit && found[i]++);
-
+    // Keep only the terms that matched. A query can be long, and most of its
+    // words are missing from any one skill.
+    const hits: { term: number; points: number }[] = [];
     let first: Pick<TermHit, "at" | "length"> = {
       at: inDescription.at,
       length: inDescription.at < 0 ? 0 : phrase.length,
     };
-    if (first.at < 0)
-      for (const { text } of hits)
-        if (text && (first.at < 0 || text.at < first.at)) first = text;
+    for (const [i, term] of terms.entries()) {
+      const named = findTerm(name, term);
+      const titled = named ? undefined : findTerm(title, term);
+      const text = findTerm(description, term);
+      if (!named && !titled && !text) {
+        if (mode === "all") break;
+        continue;
+      }
+      hits.push({
+        term: i,
+        points:
+          20 * (named?.weight ?? 0) +
+          9 * (titled?.weight ?? 0) +
+          6 * (text?.weight ?? 0),
+      });
+      if (text && inDescription.at < 0 && (first.at < 0 || text.at < first.at))
+        first = text;
+    }
+    if (mode === "all" && hits.length < terms.length) continue;
+    if (!score && !hits.length) continue;
+    for (const { term } of hits) found[term]++;
 
     candidates.push({
       // A copied directory key wins even if several keys normalize alike.
@@ -207,10 +191,10 @@ export function rankedPage(
   const matches = candidates.map(({ hits, score, ...match }) => {
     let points = 0;
     let covered = 0;
-    hits.forEach(({ label, text }, i) => {
-      points += weights[i] * (label + 6 * (text?.weight ?? 0));
-      if (label || text) covered += weights[i];
-    });
+    for (const hit of hits) {
+      points += weights[hit.term] * hit.points;
+      covered += weights[hit.term];
+    }
     // Prefer a skill that matches most of the query to a strong partial match.
     return { ...match, score: score + (points && (points * covered) / total) };
   });

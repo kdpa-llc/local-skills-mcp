@@ -46,8 +46,8 @@ and reference files are outside the search.
 A whole word counts most, then the same word with another common English
 ending, such as "tests" for "testing", and then part of a longer word. A term
 that few skills mention counts more than a term most of them share. A skill
-that matches more of the query ranks above one that matches a single term.
-Function words such as "how", "a" and "the" are skipped unless the query has
+that matches more of the query usually ranks above one that matches a single
+term, unless that term is much rarer. Function words such as "how", "a" and "the" are skipped unless the query has
 no other words. A one or two letter term such as "PR" has to be a word of its
 own. These rules cover English endings and function words. Other languages
 match as written.
@@ -133,9 +133,14 @@ In default mode, the tool description includes the current names and up to
 1024 characters of each description. If the list is longer than 16000
 characters, every description is cut to the same shorter length. If that is
 not enough, the list shows only names, and then only the names that fit with a
-count of the rest. Claude Code cuts a tool description at 16,384 characters,
-so a longer list would lose its last skills. Use `--menu-chars` to change the
-limit.
+count of the rest.
+
+The default suits Claude Code, which cuts a tool description at 16,384
+characters when it finds the tool through tool search. That is its usual
+setting. It cuts at 4,096 characters when tool search is off or the server is
+always loaded. Use `--menu-chars 3900` there, or `--compact`, or raise the cut
+with `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`. See
+[Scale with MCP tool search](https://code.claude.com/docs/en/mcp#scale-with-mcp-tool-search).
 
 With `--compact` the description is short and static. In that mode use
 `search_skills` for discovery. In both modes the server sends short
