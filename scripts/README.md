@@ -120,7 +120,7 @@ the library and runs the installed executable. It creates a project from the
 quick start's Markdown, applies the documented client configuration and tests
 all five MCP calls. It also exercises offline browsing, isolation, pagination,
 UTF-8 reads, template completion, prompt and resource pickers, and validation.
-The CI package job runs this check on Node 22 and 24.
+The CI package job runs this check on Node 22, 24 and 26.
 
 ## Check evaluation inputs offline
 

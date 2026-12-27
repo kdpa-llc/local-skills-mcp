@@ -15,7 +15,7 @@ With no custom roots configured, the check should show `skill-creator`,
 `local-skills-mcp-guide` and `local-skills-mcp-usage`. A check reads and
 validates the files, prints a report and exits.
 
-For a local build, use a current Node 22 or 24 release and npm 11.
+For a local build, use a current Node 22, 24 or 26 release and npm 11.
 
 ```bash
 git clone https://github.com/kdpa-llc/local-skills-mcp.git

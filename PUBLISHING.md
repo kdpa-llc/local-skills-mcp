@@ -8,7 +8,7 @@ before retrying a run.
 
 ## Check the package locally
 
-Use a current Node 22 or 24 release with npm 11. From a clean checkout, run
+Use a current Node 22, 24 or 26 release with npm 11. From a clean checkout, run
 
 ```bash
 npm ci

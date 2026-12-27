@@ -2,7 +2,7 @@
 
 ## Run a checkout
 
-Use a current patch of Node.js 22 or 24 and npm 11 to match CI. A normal
+Use a current patch of Node.js 22, 24 or 26 and npm 11 to match CI. A normal
 checkout includes everything needed for the server, tests and offline checks.
 
 ```bash

@@ -214,7 +214,7 @@ export function context(env, source) {
   assert.ok(result.job && result.eventRef, "Missing job/ref identity");
   assert.ok(
     ["ubuntu-latest", "windows-latest", "macos-latest"].includes(result.os) &&
-      ["22", "24"].includes(result.node),
+      ["22", "24", "26"].includes(result.node),
     "Invalid lane"
   );
   assert.equal(

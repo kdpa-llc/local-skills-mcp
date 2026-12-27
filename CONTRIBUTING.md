@@ -51,7 +51,7 @@ We welcome feature suggestions! Please open an issue with:
 
 ## Development Setup
 
-Use a current Node.js 22 or 24 release with npm 11 to match CI.
+Use a current Node.js 22, 24 or 26 release with npm 11 to match CI.
 See the [developer guide](docs/DEVELOPER_GUIDE.md) for debugging, test
 selection and installed-package checks.
 
