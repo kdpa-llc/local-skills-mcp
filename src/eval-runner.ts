@@ -2,6 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { execFile, spawn } from "child_process";
+import { fileURLToPath } from "url";
 
 const RUNNER_DIR = path.join(
   "vendor",
@@ -91,13 +92,10 @@ async function findPython(signal?: AbortSignal): Promise<string> {
   );
 }
 
-/** Runs a command, and ends it with everything it has started as soon as its
- * input closes. That happens on request, and when this process is gone. Two
- * seconds later, it kills what ignored the first signal. */
-const UNTIL_INPUT_CLOSES = `
-exec 3<&0
-{ read -r line <&3; trap '' TERM; kill 0; sleep 2; kill -KILL 0; } >/dev/null 2>&1 &
-exec "$@" 3<&- </dev/null`;
+/** The npm package has neither this file nor the evaluation script. */
+const UNTIL_INPUT_CLOSES = fileURLToPath(
+  new URL("../scripts/until-input-closes.sh", import.meta.url)
+);
 
 /** The script starts a Claude session for each question. They cost money, so
  * none of them may outlive a cancelled request or a closed server. */
@@ -107,15 +105,11 @@ function runScript(
   signal?: AbortSignal
 ): Promise<{ output: string; problems: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      "/bin/sh",
-      ["-c", UNTIL_INPUT_CLOSES, "sh", ...command],
-      {
-        ...options,
-        // Start a process group, which "kill 0" ends.
-        detached: true,
-      }
-    );
+    const child = spawn("/bin/sh", [UNTIL_INPUT_CLOSES, ...command], {
+      ...options,
+      // Start a process group, which the file above ends as a whole.
+      detached: true,
+    });
     const stop = () => child.stdin.destroy();
     signal?.addEventListener("abort", stop, { once: true });
     child.once("exit", stop);
