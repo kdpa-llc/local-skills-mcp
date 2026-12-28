@@ -193,6 +193,22 @@ describe("skill file browsing", () => {
     }
   );
 
+  it("says that it may not read a file and hides the path of a lost skill", async () => {
+    const denied = Object.assign(new Error(root), { code: "EACCES" });
+    vi.spyOn(fs, "open").mockRejectedValueOnce(denied);
+    await expect(
+      loader.readSkillFile("docs", "templates/note.md")
+    ).rejects.toThrow(
+      new Error('"templates/note.md" in skill "docs" cannot be read (EACCES)')
+    );
+    vi.spyOn(fs, "realpath").mockRejectedValue(new Error(root));
+    const lost = new Error(
+      'Skill "docs" changed or cannot be read. Retry the request.'
+    );
+    await expect(loader.listSkillFiles("docs")).rejects.toThrow(lost);
+    await expect(loader.readSkillFile("docs", "a.md")).rejects.toThrow(lost);
+  });
+
   it("reads the exact 256 KiB limit without truncation", async () => {
     const text = "a".repeat(256 * 1024);
     await fs.writeFile(note, text);
