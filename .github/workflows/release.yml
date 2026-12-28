@@ -52,7 +52,7 @@ jobs:
           echo "RELEASE_TOKEN accepted by the GitHub API."
 
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN }}
