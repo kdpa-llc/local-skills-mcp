@@ -283,7 +283,8 @@ The server considers roots in this order, from lowest to highest priority.
 4. The legacy `SKILLS_DIR` path
 5. With `--project-dirs`, the project's `.claude/skills`, `.codex/skills`, `.agents/skills` and `skills`, unless the working directory is home
 
-`--check` shows the effective files and any copies they override. Add `--json`
+`--check` shows the effective files and any copies they override. It also points
+out a folder that is a skill itself, or that needs `--recursive`. Add `--json`
 for a machine-readable report. The check exits with status 1 for invalid active
 skills, discovery errors or an empty catalog. Warnings are advisory.
 

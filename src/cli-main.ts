@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import type { Writable } from "node:stream";
 import {
   CLI_USAGE,
@@ -80,6 +81,9 @@ export async function runCli(
       options.show ||
       options.files
     ) {
+      for (const dir of directories)
+        if (!optionalRoots.includes(dir) && !fs.existsSync(dir))
+          console.error(`Directory not found: ${dir}`);
       const { SkillLoader, readReference } = await import("./skill-loader.js");
       const loader = new SkillLoader(directories, options);
       if (options.files) {
@@ -140,6 +144,8 @@ export async function runCli(
               )
             : formatSearchPage(page, options.search, "--offset")
         );
+        if (options.list && !page.total)
+          console.error("Run --check instead of --list to find out why.");
       }
     } else {
       const { LocalSkillsServer } = await import("./index.js");

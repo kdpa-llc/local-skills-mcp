@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { validateSkillContent, validateSkillFile } from "./skill-validator.js";
 import fs from "fs/promises";
 import path from "path";
@@ -321,6 +321,8 @@ Do the thing.`
   });
 
   it("asks for a file name that works on every system", async () => {
+    const warning =
+      "The file should be named exactly SKILL.md. Linux does not find it otherwise.";
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "skill-test-"));
     const file = path.join(dir, "Skill.md");
     await fs.writeFile(
@@ -330,10 +332,15 @@ Do the thing.`
     try {
       const result = await validateSkillFile(file);
       expect(result.valid).toBe(true);
-      expect(result.warnings).toContain(
-        "The file should be named exactly SKILL.md. Linux does not find it otherwise."
-      );
+      expect(result.warnings).toContain(warning);
+      // Some folders can be opened by name but not listed.
+      vi.spyOn(fs, "readdir").mockRejectedValueOnce(new Error("denied"));
+      expect((await validateSkillFile(file)).warnings).not.toContain(warning);
+      const draft = path.join(dir, "draft.md");
+      await fs.rename(file, draft);
+      expect((await validateSkillFile(draft)).warnings).not.toContain(warning);
     } finally {
+      vi.restoreAllMocks();
       await fs.rm(dir, { recursive: true, force: true });
     }
   });
