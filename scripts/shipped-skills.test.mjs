@@ -163,6 +163,9 @@ test("benchmark preserves run settings, computes medians and removes case files 
     2
   );
   assert.equal(fs.existsSync(path.dirname(temporary)), false);
+  assert.deepEqual(fs.readdirSync(path.dirname(outputPath)), [
+    path.basename(outputPath),
+  ]);
 });
 
 test("a failure waits for running siblings, skips later batches and cleans up", async (t) => {
@@ -183,9 +186,10 @@ test("a failure waits for running siblings, skips later batches and cleans up", 
       });
     },
   });
-  await assert.rejects(promise, /expected failure/);
+  await assert.rejects(promise, /expected failure[^]*finished runs are in/);
   assert.equal(seen.length, 2);
   assert.equal(siblingFinished, true);
+  assert.deepEqual(finishedRuns(f.root), [["two", "run_eval repeat 1/1"]]);
   for (const file of seen)
     assert.equal(fs.existsSync(path.dirname(file)), false);
 });
@@ -211,6 +215,20 @@ test("rejects incomplete results and parses a JSON object surrounded by log line
     ok: true,
   });
 });
+
+/** What a job that failed has kept: the skill and the label of each run. */
+function finishedRuns(root) {
+  const results = path.join(root, "evals", "results");
+  const [file, ...others] = fs.readdirSync(results);
+  assert.deepEqual(others, []);
+  assert.match(file, /^[\w-]+\.json\.partial$/);
+  const lines = fs.readFileSync(path.join(results, file), "utf8");
+  return lines
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .map(({ skill, label }) => [skill, label]);
+}
 
 function optimizerFixture(t, names) {
   const f = fixture(t, names);
@@ -314,7 +332,42 @@ test("a later source edit leaves every other skill untouched", async (t) => {
     fs.readFileSync(f.file("second"), "utf8"),
     original + "another edit"
   );
-  assert.deepEqual(fs.readdirSync(path.join(f.root, "evals", "results")), []);
+  assert.deepEqual(finishedRuns(f.root), [
+    ...["baseline run_eval", "run_loop optimization", "candidate run_eval"].map(
+      (label) => ["first", label]
+    ),
+    ...["baseline run_eval", "run_loop optimization", "candidate run_eval"].map(
+      (label) => ["second", label]
+    ),
+  ]);
+});
+
+test("does not measure or apply a candidate that is invalid or not new", async (t) => {
+  const f = optimizerFixture(t);
+  for (const [best_description, reason] of [
+    ["notes -> release notes", /without angle brackets/],
+    ["Before", undefined],
+    [undefined, undefined],
+  ]) {
+    const { output } = await optimize({
+      ...f,
+      argv: [...f.argv, "--apply"],
+      runner(request) {
+        if (request.moduleName === "scripts.run_loop")
+          return JSON.stringify({ best_description });
+        assert.equal(option(request.args, "--description"), "Before");
+        return f.runner(request);
+      },
+    });
+    const [{ winner, applied, candidate, rejected }] = output.skills;
+    assert.deepEqual(
+      [winner, applied, candidate],
+      ["baseline", false, undefined]
+    );
+    if (reason) assert.match(rejected, reason);
+    else assert.equal(rejected, undefined);
+  }
+  assert.equal(fs.readFileSync(f.file("guide"), "utf8"), original);
 });
 
 for (const failAt of ["second skill", "report"]) {
@@ -409,6 +462,56 @@ test("rejects a replacement that would exceed the header size limit", async (t) 
   );
   assert.equal(fs.readFileSync(f.file("guide"), "utf8"), source);
 });
+
+test(
+  "runs Python in an empty project and passes on what it reports",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const f = fixture(t);
+    const results = rows.map((row) => ({ ...row, triggers: 0, pass: true }));
+    fs.writeFileSync(
+      path.join(f.root, "result.json"),
+      JSON.stringify({ results })
+    );
+    fs.mkdirSync(path.join(f.root, "bin"));
+    // The process that stays behind must not delay the result.
+    fs.writeFileSync(
+      path.join(f.root, "bin", "python3"),
+      `#!/bin/sh
+{ echo "$PYTHONPATH"; ls -A; printf '%s\\n' "$@"; } > "$ROOT/started"
+echo "query failed: disk full" >&2
+sleep 60 &
+cat && cat "$ROOT/result.json"
+`,
+      { mode: 0o755 }
+    );
+    const { PATH } = process.env;
+    t.after(() => {
+      process.env.PATH = PATH;
+      delete process.env.ROOT;
+    });
+    process.env.PATH = `${path.join(f.root, "bin")}:/usr/bin:/bin`;
+    process.env.ROOT = f.root;
+    const error = t.mock.method(console, "error", () => {});
+    const argv = [...f.argv, "--runs-per-query", "2"];
+    await benchmark({ root: f.root, argv });
+
+    const [pythonPath, ...rest] = fs
+      .readFileSync(path.join(f.root, "started"), "utf8")
+      .trim()
+      .split("\n");
+    assert.match(pythonPath, /skills\/skill-creator$/);
+    assert.deepEqual(rest.slice(0, 3), [".claude", "-m", "scripts.run_eval"]);
+    assert.equal(option(rest, "--runs-per-query"), "2");
+    const messages = error.mock.calls.map((call) => call.arguments[0]);
+    assert.equal(messages.length, 2);
+    assert.match(messages[0], /repeat 1\/1 \(guide\): query failed: disk full/);
+    assert.match(
+      messages[1],
+      /repeat 1\/1 \(guide\): no session used the skill/i
+    );
+  }
+);
 
 test(
   "Ctrl-C ends every session that the evaluation has started",
