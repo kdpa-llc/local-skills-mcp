@@ -181,7 +181,8 @@ export async function validateSkillFile(
     const result = validateSkillContent(content, path.basename(dir));
     // A disk that ignores case also opens "skill.md" under this name.
     const files = await fs.readdir(dir).catch(() => ["SKILL.md"]);
-    if (!files.includes("SKILL.md"))
+    const file = path.basename(skillFilePath);
+    if (/^skill\.md$/i.test(file) && !files.includes("SKILL.md"))
       result.warnings.push(
         "The file should be named exactly SKILL.md. Linux does not find it otherwise."
       );

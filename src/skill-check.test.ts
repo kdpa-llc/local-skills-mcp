@@ -101,6 +101,47 @@ describe("catalog check", () => {
     }
   });
 
+  it("explains a directory whose skills are not found", async () => {
+    const skill = path.join(shared, "test");
+    await fs.writeFile(path.join(skill, "SKILL.md"), valid);
+    const nested = path.join(project, "team", "web", "test");
+    await fs.mkdir(nested, { recursive: true });
+    await fs.writeFile(path.join(nested, "SKILL.md"), valid);
+    const empty = path.join(root, "empty");
+    await fs.mkdir(path.join(empty, "notes"), { recursive: true });
+
+    const itself = `${skill} is a skill itself. Use the folder that contains it.`;
+    const report = await checkSkills([skill, project, empty, shared]);
+    expect(report.warnings).toEqual([
+      itself,
+      `${project} has skills in subfolders only. Add --recursive to use them.`,
+    ]);
+    // Hints alone never fail a check that finds skills.
+    expect(report).toMatchObject({ valid: true, errors: [] });
+    const output = formatCheck(report);
+    expect(output).toContain(`Warning: ${itself}`);
+    expect(output).toContain("Warnings: 2.");
+
+    const all = await checkSkills([skill, project, empty, shared], {
+      recursive: true,
+    });
+    expect(all.warnings).toEqual([itself]);
+    expect(all.skills[0].shadowed).toEqual([nested]);
+
+    const [from, to] = ["SKILL.md", "skill.md"].map((f) => path.join(skill, f));
+    await fs.rename(from, to);
+    expect((await checkSkills([skill])).warnings).toEqual([itself]);
+  });
+
+  it("gives no hint about a directory whose skills are all overridden", async () => {
+    for (const dir of [shared, project])
+      await fs.writeFile(path.join(dir, "test", "SKILL.md"), valid);
+    const nested = path.join(shared, "team", "extra");
+    await fs.mkdir(nested, { recursive: true });
+    await fs.writeFile(path.join(nested, "SKILL.md"), valid);
+    expect((await checkSkills([shared, project])).warnings).toEqual([]);
+  });
+
   it("distinguishes absent optional project roots from explicitly requested ones", async () => {
     await fs.writeFile(path.join(project, "test", "SKILL.md"), valid);
     const options = {

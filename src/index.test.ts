@@ -650,17 +650,38 @@ This is test skill content.`
   });
 
   it("reports multiple roots in override order on stderr", async () => {
-    const roots = [skillsDir, path.join(tempDir, "project")];
+    const roots = ["project", "file.md"].map((name) =>
+      path.join(tempDir, name)
+    );
+    roots.unshift(skillsDir);
+    fs.writeFileSync(roots[2], "");
     server = new LocalSkillsServer(roots);
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await server.run();
-      expect(log.mock.calls.slice(-3)).toEqual([
-        ["Aggregating skills from 2 directories:"],
+      expect(log.mock.calls.slice(-4)).toEqual([
+        ["Aggregating skills from 3 directories:"],
         [`  - ${roots[0]}`],
-        [`  - ${roots[1]}`],
+        [`  - ${roots[1]} (not found)`],
+        [`  - ${roots[2]} (not a directory)`],
       ]);
     } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("tells a person in a terminal what it is waiting for", async () => {
+    server = new LocalSkillsServer([skillsDir]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { isTTY } = process.stdin;
+    process.stdin.isTTY = true;
+    try {
+      await server.run();
+      expect(log).toHaveBeenLastCalledWith(
+        expect.stringMatching(/^Waiting for an MCP client\..*--help/)
+      );
+    } finally {
+      process.stdin.isTTY = isTTY;
       log.mockRestore();
     }
   });

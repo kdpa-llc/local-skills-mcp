@@ -592,7 +592,8 @@ to the loader or server bypasses default discovery.
 directories in `shadowed`. Its optional third argument lists roots whose
 absence is expected. The CLI uses this for implicit `--project-dirs` candidates.
 A missing explicit root, empty catalog or invalid active file makes
-`report.valid` false.
+`report.valid` false. `report.warnings` points out a root that is a skill itself
+or that has skills in subfolders only.
 
 ### Validate a single file
 

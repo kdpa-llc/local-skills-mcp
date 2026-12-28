@@ -569,7 +569,7 @@ export class LocalSkillsServer {
    * //   - /home/user/project/skills
    * ```
    */
-  run(): Promise<void> {
+  async run(): Promise<void> {
     let connected = false;
     this.connection = serveStdio(
       ({ era }) => {
@@ -593,8 +593,19 @@ export class LocalSkillsServer {
     console.error(
       `Aggregating skills from ${this.skillsDirs.length} director${this.skillsDirs.length === 1 ? "y" : "ies"}:`
     );
-    this.skillsDirs.forEach((dir) => console.error(`  - ${dir}`));
-    return Promise.resolve();
+    // Requests are answered from here on, even if a network drive is not.
+    const notes = this.skillsDirs.map((dir) =>
+      fs.promises.stat(dir).then(
+        (stat) => (stat.isDirectory() ? "" : " (not a directory)"),
+        () => " (not found)"
+      )
+    );
+    for (const [i, note] of (await Promise.all(notes)).entries())
+      console.error(`  - ${this.skillsDirs[i]}${note}`);
+    if (process.stdin.isTTY)
+      console.error(
+        "Waiting for an MCP client. Press Ctrl+C to stop, or run local-skills-mcp --help to see other commands."
+      );
   }
 
   /**

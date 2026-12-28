@@ -120,6 +120,32 @@ describe("command-line browsing", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  it("names a missing folder without changing the result on stdout", async () => {
+    const missing = path.join(root, "missing");
+    const layered = (...args: string[]) =>
+      main.runCli(["--only-dir", missing, "--only-dir", root, ...args]);
+    for (const args of [
+      ["--list", "--json"],
+      ["--show", "alpha"],
+    ]) {
+      vi.mocked(console.error).mockClear();
+      await layered(...args);
+      expect(console.error).toHaveBeenCalledExactlyOnceWith(
+        `Directory not found: ${missing}`
+      );
+    }
+    expect(vi.mocked(console.log).mock.calls).toEqual([
+      [expect.stringContaining('"total": 2')],
+      ["Private alpha prompt"],
+    ]);
+    vi.mocked(console.error).mockClear();
+    await main.runCli(["--only-dir", missing, "--list"]);
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      [`Directory not found: ${missing}`],
+      ["Run --check instead of --list to find out why."],
+    ]);
+  });
+
   it("browses a subdirectory in pages without opening any file", async () => {
     const docs = path.join(root, "alpha", "docs");
     await fs.mkdir(docs);
