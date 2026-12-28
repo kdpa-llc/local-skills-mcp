@@ -309,6 +309,12 @@ describe("SKILL.md across loading, listing, and validation", () => {
       const [{ description }] = await loader.searchSkills();
       expect(description).toBe(line);
     }
+    // The header fills the first chunk, and empty lines almost the second.
+    const start = "---\nname: guide\n#";
+    const header = `${start}${"x".repeat(4096 - start.length - 5)}\n---\n`;
+    await fs.writeFile(file, `${header}${"\n".repeat(4090)}${line}\nMore`);
+    expect((await loader.searchSkills())[0].description).toBe(line);
+
     await fs.writeFile(file, `---\nname: guide\n---\n${"long ".repeat(9999)}`);
     const [{ description }] = await loader.listSkillSummaries();
     expect(description.length).toBeGreaterThan(4000);
