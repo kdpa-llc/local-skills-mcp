@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { isUtf8 } from "node:buffer";
 import { setTimeout } from "node:timers/promises";
-import { isDeepStrictEqual } from "node:util";
+import {
+  type SkillCatalogError,
+  skillEntry,
+} from "@modelcontextprotocol/server/ext/skills";
 import { mapConcurrent } from "./skill-discovery.js";
 import { parseSkillDocument } from "./skill-document.js";
 import { SkillProblem, walkFiles } from "./skill-files.js";
@@ -33,8 +36,11 @@ interface HashedFile {
   header?: { frontmatter: SkillFrontmatter } | { problem: string };
 }
 
-/** A client compares this header with its own reading of the same bytes. */
-function readHeader(content: Buffer): HashedFile["header"] {
+/**
+ * A client compares this header with its own reading of the same bytes. The
+ * official client only reads a part of YAML, so let its reader decide.
+ */
+async function readHeader(content: Buffer): Promise<HashedFile["header"]> {
   if (!isUtf8(content)) return { problem: "SKILL.md is not valid UTF-8" };
   const text = content.toString("utf8");
   const [error] = validateSkillContent(text).errors;
@@ -44,13 +50,11 @@ function readHeader(content: Buffer): HashedFile["header"] {
   const [problem] = optionalFieldProblems(frontmatter);
   if (problem) return { problem };
   try {
-    const sent: unknown = JSON.parse(JSON.stringify(frontmatter));
-    if (isDeepStrictEqual(sent, frontmatter))
-      return { frontmatter: sent as SkillFrontmatter };
-  } catch {
-    // A YAML anchor can make a value contain itself.
+    const files = { "SKILL.md": content };
+    return await skillEntry(String(frontmatter.name), files);
+  } catch (error) {
+    return { problem: (error as SkillCatalogError).problems[0].message };
   }
-  return { problem: "its frontmatter has a value that JSON cannot represent" };
 }
 
 /** Give an update of a skill, such as a git pull, a moment to finish. */
@@ -102,7 +106,7 @@ export class ManifestReader {
             revision: current,
             digest: `sha256:${createHash("sha256").update(content).digest("hex")}`,
             size: content.length,
-            ...(path === "SKILL.md" && { header: readHeader(content) }),
+            ...(path === "SKILL.md" && { header: await readHeader(content) }),
           };
         }
         hashed.set(path, file);
@@ -117,7 +121,7 @@ export class ManifestReader {
     const { frontmatter } = header;
     if (frontmatter.name !== name)
       throw new SkillProblem(
-        `another skill already has its name "${frontmatter.name}"`
+        `another skill already has the name "${frontmatter.name}", in its header or as its folder`
       );
     return { frontmatter, files };
   }

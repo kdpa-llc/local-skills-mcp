@@ -62,9 +62,20 @@ describe("catalog check", () => {
       [expect.stringContaining('"tester" differs from its directory "other"')],
       [
         expect.stringContaining('"tester" differs from its directory "test"'),
-        'Not offered as a native skill: another skill already has its name "tester"',
+        'Not offered as a native skill: another skill already has the name "tester", in its header or as its folder',
       ],
     ]);
+  });
+
+  it("reports a directory that cannot be read only once", async () => {
+    const print = vi.spyOn(console, "error").mockImplementation(() => {});
+    const file = path.join(root, "file");
+    await fs.writeFile(file, "");
+    await fs.writeFile(path.join(shared, "test", "SKILL.md"), valid);
+    const report = await checkSkills([file, shared], { nativeSkills: true });
+    expect(report.errors).toEqual([`${file} — ENOTDIR`]);
+    expect(report.skills).toMatchObject([{ name: "test", warnings: [] }]);
+    expect(print).not.toHaveBeenCalled();
   });
 
   it("validates the winning file, reports shadowed paths, and keeps warnings advisory", async () => {
