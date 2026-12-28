@@ -137,6 +137,8 @@ function pageArguments(args: Record<string, unknown> | undefined) {
 export class LocalSkillsServer {
   private server: Server;
   private connection?: StdioServerHandle;
+  /** Aborted when the client closes the connection. */
+  private disconnected = new AbortController();
   private skillLoader: SkillLoader;
   private skillsDirs: string[];
   private compact: boolean;
@@ -348,9 +350,10 @@ export class LocalSkillsServer {
           case "evaluate_skill":
             if (this.noEval)
               throw new Error("evaluate_skill is disabled for this server");
+            // It costs money, so stop when nobody waits for the result.
             return await this.handleEvaluateSkill(
               request.params.arguments,
-              ctx?.mcpReq.signal
+              AbortSignal.any([ctx.mcpReq.signal, this.disconnected.signal])
             );
 
           default:
@@ -578,6 +581,8 @@ export class LocalSkillsServer {
    */
   async run(): Promise<void> {
     let connected = false;
+    const transport = new StdioTransport();
+    transport.oninputend = () => this.disconnected.abort();
     this.connection = serveStdio(
       ({ era }) => {
         // A client can probe for the 2026-07-28 protocol and then fall back to
@@ -592,7 +597,7 @@ export class LocalSkillsServer {
         return this.server;
       },
       {
-        transport: new StdioTransport(),
+        transport,
         onerror: this.logError,
       }
     );

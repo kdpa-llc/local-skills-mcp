@@ -291,14 +291,12 @@ the resulting prompt locally with `--only-dir ./skills --show my-skill`.
      and incur charges. Use it only when external evaluation is authorized.
    - Runs Anthropic's Python eval loop (`run_loop.py`) to optimize descriptions using eval data.
    - Requirements:
+     - macOS or Linux
      - A source checkout with the `vendor/anthropic-skills` submodule
        initialized. The npm tarball omits the Python runner.
      - Python (`python3` or `python`)
      - Claude CLI (`claude`) with an authenticated session (OAuth)
      - Eval set JSON file (pass `eval_set_path` or place it in a default location)
-     - Legacy run-loop layouts may additionally require:
-       - `anthropic` package installed in Python environment
-       - `ANTHROPIC_API_KEY` environment variable
    - Typical inputs:
      - `skill_name` (required)
      - `eval_set_path` (optional, but required unless a default eval file is found)

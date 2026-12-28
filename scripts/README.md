@@ -172,7 +172,7 @@ leave a partially applied batch.
 | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | `--skills a,b`, `--model`, `--eval-limit`, `--runs-per-query`, `--timeout`, `--trigger-threshold`, `--output` | Both commands                                                   |
 | `--num-workers`                                                                                               | Parallel skills in a benchmark, Python workers for optimization |
-| `--description-overrides`, `--repeats`, `--label`, `--local-skills-mcp-path`                                  | Benchmark                                                       |
+| `--description-overrides`, `--repeats`, `--label`                                                             | Benchmark                                                       |
 | `--max-iterations`, `--holdout`, `--calibration-repeats`, `--candidate-repeats`, `--apply`                    | Optimization                                                    |
 
 Supply overrides as a JSON object keyed by directory name. Use `--check`

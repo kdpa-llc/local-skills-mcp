@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { benchmark } from "./benchmark-shipped-skills.js";
 import { optimize } from "./optimize-shipped-skills.js";
 import { parseResult, summarizeRun } from "./shipped-skills.mjs";
@@ -124,8 +127,6 @@ test("benchmark preserves run settings, computes medians and removes case files 
     "2",
     "--eval-limit",
     "2",
-    "--local-skills-mcp-path",
-    "demo",
   ];
   let calls = 0;
   let temporary;
@@ -137,7 +138,6 @@ test("benchmark preserves run settings, computes medians and removes case files 
       assert.equal(moduleName, "scripts.run_eval");
       assert.equal(option(args, "--num-workers"), "1");
       assert.equal(option(args, "--timeout"), "45");
-      assert.equal(option(args, "--local-skills-mcp-path"), "demo");
       assert.equal(option(args, "--description"), proposal);
       assert.deepEqual(JSON.parse(fs.readFileSync(temporary)), [
         rows[0],
@@ -409,3 +409,48 @@ test("rejects a replacement that would exceed the header size limit", async (t) 
   );
   assert.equal(fs.readFileSync(f.file("guide"), "utf8"), source);
 });
+
+test(
+  "Ctrl-C ends every session that the evaluation has started",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const f = fixture(t);
+    const python = path.join(f.root, "bin", "python3");
+    const started = path.join(f.root, "started");
+    fs.mkdirSync(path.dirname(python));
+    fs.writeFileSync(
+      python,
+      `#!/bin/sh\nsleep 60 & echo $! > "${started}.part"\nmv "${started}.part" "${started}"\nwait\n`,
+      { mode: 0o755 }
+    );
+    const script = new URL("./benchmark-shipped-skills.js", import.meta.url);
+    const child = spawn(
+      process.execPath,
+      [fileURLToPath(script), "--skills", "guide"],
+      {
+        cwd: f.root,
+        env: { PATH: `${path.dirname(python)}:/usr/bin:/bin`, TMPDIR: f.root },
+        stdio: "inherit",
+      }
+    );
+    const until = async (check) => {
+      for (let tries = 0; !check(); tries++) {
+        assert.ok(tries < 500, "waited too long");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    await until(() => fs.existsSync(started) || child.exitCode !== null);
+    const session = Number(fs.readFileSync(started, "utf8"));
+    const isRunning = () => {
+      try {
+        return process.kill(session, 0);
+      } catch {
+        return false;
+      }
+    };
+    assert.equal(isRunning(), true);
+    child.kill("SIGINT");
+    await once(child, "exit");
+    await until(() => !isRunning());
+  }
+);

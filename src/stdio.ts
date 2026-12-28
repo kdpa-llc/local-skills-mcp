@@ -11,6 +11,8 @@ const ANSWER_TIMEOUT_MS = 10_000;
  * still takes effect at once.
  */
 export class StdioTransport extends StdioServerTransport {
+  /** Called when the input ends, before waiting for the last answers. */
+  oninputend?: () => void;
   private unanswered = new Set<RequestId>();
   private waiting: (() => void)[] = [];
 
@@ -23,6 +25,8 @@ export class StdioTransport extends StdioServerTransport {
     const close = this._onstdinclose;
     this._onstdinclose = () => {
       this._ondata(Buffer.from("\n"));
+      this.oninputend?.();
+      this.oninputend = undefined; // "end" and "close" both lead here.
       if (!this.unanswered.size) return close();
       this.waiting.push(close);
       // Only a request that is still running keeps the process alive.

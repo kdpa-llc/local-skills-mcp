@@ -1,6 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -13,17 +12,13 @@ import {
   StdioClientTransport,
 } from "@modelcontextprotocol/client/stdio";
 import { describe, expect, test } from "vitest";
+import { hasEvaluator } from "./eval-runner.js";
 
 const cli = path.resolve(__dirname, "../dist/bin.js");
 const legacy = path.resolve(__dirname, "../dist/index.js");
 const flags = ["--no-default-dirs", "--no-builtins", "--dir", "local skills"];
 // Only a checkout with the submodule can evaluate a skill.
-const evaluator = existsSync(
-  path.resolve(
-    __dirname,
-    "../vendor/anthropic-skills/skills/skill-creator/scripts/run_loop.py"
-  )
-);
+const evaluator = hasEvaluator(path.resolve(__dirname, ".."));
 
 interface Reply {
   id: number;

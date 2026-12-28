@@ -7,6 +7,9 @@ import { parseArgs } from "node:util";
 import YAML from "yaml";
 import { checkReportPath, saveResults } from "./evaluation-output.mjs";
 
+const runnerPath = fileURLToPath(
+  new URL("../vendor/anthropic-skills/skills/skill-creator", import.meta.url)
+);
 const shipped = [
   "local-skills-mcp-guide",
   "local-skills-mcp-usage",
@@ -39,7 +42,6 @@ function readOptions(mode, argv) {
         : {
             repeats: string,
             "description-overrides": string,
-            "local-skills-mcp-path": string,
             label: string,
           }),
     },
@@ -93,7 +95,6 @@ function readOptions(mode, argv) {
       : {
           repeats: count("repeats", 1),
           descriptionOverridesPath: values["description-overrides"],
-          localSkillsMcpPath: values["local-skills-mcp-path"],
         }),
   };
 }
@@ -237,9 +238,23 @@ export function parseResult(stdout, context) {
   throw new Error(`${context} produced no JSON result object`);
 }
 
+// Runs a command, and ends it with everything it has started as soon as its
+// input closes. Ctrl-C closes it too, so that no paid session goes on. Two
+// seconds later, it kills what ignored the first signal.
+const untilInputCloses = `
+exec 3<&0
+{ read -r line <&3; trap '' TERM; kill 0; sleep 2; kill -KILL 0; } >/dev/null 2>&1 &
+exec "$@" 3<&- </dev/null`;
+
 function runPython({ cwd, moduleName, args, context }) {
   return new Promise((resolve, reject) => {
-    const child = spawn("python3", ["-m", moduleName, ...args], { cwd });
+    const command = ["python3", "-m", moduleName, ...args];
+    const child = spawn("/bin/sh", ["-c", untilInputCloses, "sh", ...command], {
+      cwd,
+      env: { ...process.env, PYTHONPATH: runnerPath },
+      detached: true,
+    });
+    child.once("exit", () => child.stdin.destroy());
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (text) => {
@@ -341,13 +356,6 @@ export async function runJob(
   }
 
   const startedAt = new Date().toISOString();
-  const cwd = path.join(
-    root,
-    "vendor",
-    "anthropic-skills",
-    "skills",
-    "skill-creator"
-  );
   const prefix =
     mode === "benchmark" ? "shipped-skill-benchmark" : "final-skill-benchmark";
   const outputPath = path.resolve(
@@ -364,6 +372,10 @@ export async function runJob(
     path.join(os.tmpdir(), "local-skills-evals-")
   );
   try {
+    // The runner writes a command file for each question to the nearest .claude
+    // folder. Without this one, that can be the one in the home folder.
+    const cwd = path.join(temporary, "project");
+    fs.mkdirSync(path.join(cwd, ".claude"), { recursive: true });
     for (const [i, skill] of skills.entries()) {
       skill.evalPath = path.join(temporary, `${i}.json`);
       fs.writeFileSync(skill.evalPath, JSON.stringify(skill.cases), {
@@ -398,9 +410,6 @@ export async function runJob(
           String(args.triggerThreshold),
           "--model",
           args.model,
-          ...(args.localSkillsMcpPath
-            ? ["--local-skills-mcp-path", args.localSkillsMcpPath]
-            : []),
           ...(loop
             ? [
                 "--max-iterations",

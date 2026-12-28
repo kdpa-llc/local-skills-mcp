@@ -9,7 +9,8 @@ import {
   requireSkillName,
 } from "./index.js";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { hasEvaluator } from "./eval-runner.js";
+import { evaluateSkill, hasEvaluator } from "./eval-runner.js";
+import type { StdioTransport } from "./stdio.js";
 import fs from "fs";
 import path from "path";
 import os from "os";
@@ -53,10 +54,17 @@ vi.mock("@modelcontextprotocol/server/stdio", async (original) => ({
 }));
 
 // Most checkouts leave out the submodule with the evaluation script.
-vi.mock("./eval-runner.js", async (original) => ({
-  ...(await original<object>()),
-  hasEvaluator: vi.fn(() => true),
-}));
+vi.mock("./eval-runner.js", async (original) => {
+  const runner = await original<typeof import("./eval-runner.js")>();
+  return {
+    ...runner,
+    hasEvaluator: vi.fn(() => true),
+    evaluateSkill: vi.fn(runner.evaluateSkill),
+  };
+});
+
+/** What the SDK passes to a handler with each request. */
+const ctx = { mcpReq: { signal: new AbortController().signal } };
 
 describe("getAllSkillsDirectories", () => {
   let originalCwd: string;
@@ -767,12 +775,15 @@ This is test skill content.`
 
     const callToolHandler = mockServer.handlers.get("tools/call");
 
-    const result = await callToolHandler({
-      params: {
-        name: "evaluate_skill",
-        arguments: {},
+    const result = await callToolHandler(
+      {
+        params: {
+          name: "evaluate_skill",
+          arguments: {},
+        },
       },
-    });
+      ctx
+    );
 
     expect(result.content[0].text).toContain("Error");
     expect(result.content[0].text).toContain("skill_name is required");
@@ -786,12 +797,15 @@ This is test skill content.`
 
     const callToolHandler = mockServer.handlers.get("tools/call");
 
-    const result = await callToolHandler({
-      params: {
-        name: "evaluate_skill",
-        arguments: { skill_name: "totally-nonexistent-skill" },
+    const result = await callToolHandler(
+      {
+        params: {
+          name: "evaluate_skill",
+          arguments: { skill_name: "totally-nonexistent-skill" },
+        },
       },
-    });
+      ctx
+    );
 
     expect(result.content[0].text).toContain("Error");
     expect(result.content[0].text).toContain("not found");
@@ -972,17 +986,42 @@ describe("Path traversal hardening", () => {
     expect(() => requireSkillName("..%2f..%2fsecret")).not.toThrow();
   });
 
+  it("cancels an evaluation when the client closes the connection", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(evaluateSkill).mockResolvedValueOnce({});
+    server = new LocalSkillsServer(undefined, { noEval: false });
+    await server.run();
+    log.mockRestore();
+    await (server as any).server.handlers.get("tools/call")(
+      {
+        params: {
+          name: "evaluate_skill",
+          arguments: { skill_name: "skill-creator" },
+        },
+      },
+      ctx
+    );
+    const [input] = vi.mocked(evaluateSkill).mock.lastCall!;
+    expect(input.signal?.aborted).toBe(false);
+    const { transport } = vi.mocked(serveStdio).mock.lastCall![1]!;
+    (transport as StdioTransport).oninputend?.();
+    expect(input.signal?.aborted).toBe(true);
+  });
+
   it("should refuse to evaluate a skill outside the skills directories", async () => {
     server = new LocalSkillsServer([], { noEval: false });
     const mockServer = (server as any).server;
     const callToolHandler = mockServer.handlers.get("tools/call");
 
-    const result = await callToolHandler({
-      params: {
-        name: "evaluate_skill",
-        arguments: { skill_name: "../../../../tmp" },
+    const result = await callToolHandler(
+      {
+        params: {
+          name: "evaluate_skill",
+          arguments: { skill_name: "../../../../tmp" },
+        },
       },
-    });
+      ctx
+    );
 
     expect(result.content[0].text).toContain("Invalid skill_name");
   });

@@ -14,7 +14,7 @@ type ToolHandler = (
 const mocks = vi.hoisted(() => ({
   handlers: new Map<unknown, ToolHandler>(),
   validate: vi.fn(async (_file: string) => ({ valid: true })),
-  evaluate: vi.fn(async (_input: unknown, _root: string) => ({
+  evaluate: vi.fn(async (_input: { signal: AbortSignal }, _root: string) => ({
     status: "verified",
   })),
 }));
@@ -58,7 +58,8 @@ describe("validation and evaluation registry boundaries", () => {
     server = new LocalSkillsServer([skills], { noEval: false });
     const handler = mocks.handlers.get("tools/call");
     if (!handler) throw new Error("CallTool handler was not registered");
-    callTool = handler;
+    const { signal } = new AbortController();
+    callTool = (request, ctx = { mcpReq: { signal } }) => handler(request, ctx);
   });
 
   afterEach(async () => {
@@ -222,7 +223,7 @@ describe("validation and evaluation registry boundaries", () => {
   });
 
   it("forwards every documented evaluation control and registered skill path", async () => {
-    const { signal } = new AbortController();
+    const request = new AbortController();
     const controls = {
       eval_set_path: path.join(skills, "eval.json"),
       max_iterations: 3,
@@ -241,7 +242,7 @@ describe("validation and evaluation registry boundaries", () => {
           arguments: { skill_name: "regular", ...controls },
         },
       },
-      { mcpReq: { signal } }
+      { mcpReq: { signal: request.signal } }
     );
 
     expect(mocks.evaluate).toHaveBeenCalledTimes(1);
@@ -249,11 +250,15 @@ describe("validation and evaluation registry boundaries", () => {
       {
         skill_name: "regular",
         skill_path: path.join(skills, "regular"),
-        signal,
+        signal: expect.any(AbortSignal),
         ...controls,
       },
       expect.any(String)
     );
+    const [{ signal }] = mocks.evaluate.mock.lastCall!;
+    expect(signal.aborted).toBe(false);
+    request.abort();
+    expect(signal.aborted).toBe(true);
     expect(mocks.validate).not.toHaveBeenCalled();
     expect(result.content).toEqual([
       { type: "text", text: JSON.stringify({ status: "verified" }, null, 2) },
