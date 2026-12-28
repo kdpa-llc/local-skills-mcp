@@ -229,6 +229,8 @@ announces new and edited skills while a session is open.
 
 - Claude Code already loads `~/.claude/skills` and the project's
   `.claude/skills`. `--only-dir` leaves them out, so they do not show up twice.
+- To use the skills that your other agents share, set `--only-dir` to
+  `~/.agents/skills`.
 - It keeps the first 100 skills of each server. Directories with the highest
   priority come first. `search_skills` still finds the rest.
 - A skill must follow the [Agent Skills format](https://agentskills.io/specification), so its `name`
@@ -282,6 +284,11 @@ The server considers roots in this order, from lowest to highest priority.
 3. `SKILLS_DIRS` entries, then repeated `--dir` arguments in order
 4. The legacy `SKILLS_DIR` path
 5. With `--project-dirs`, the project's `.claude/skills`, `.codex/skills`, `.agents/skills` and `skills`, unless the working directory is home
+
+Several agents share the skills in
+[`~/.agents/skills`](https://agentskills.io/client-implementation/adding-skills-support).
+The server leaves that folder out, so that such an agent does not see them twice.
+Add `--dir ~/.agents/skills` to include it. The server expands the `~` itself.
 
 `--check` shows the effective files and any copies they override. It also points
 out a folder that is a skill itself, or that needs `--recursive`. Add `--json`
