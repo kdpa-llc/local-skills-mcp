@@ -350,20 +350,20 @@ Loading is more tolerant, so that skills written for Claude Code work here too.
 
 ### evaluate_skill
 
-This optional tool starts an external evaluation. It requires a source checkout
-with the skill-creator submodule, Python, an authenticated Claude CLI and an
-evaluation set. The npm tarball does not ship the Python runner, so `tools/list`
-leaves the tool out there. Use
+This optional tool starts an external evaluation. It requires macOS or Linux, a
+source checkout with the skill-creator submodule, Python, an authenticated
+Claude CLI and an evaluation set. The npm tarball does not ship the Python
+runner, so `tools/list` leaves the tool out there. Use
 `git submodule update --init vendor/anthropic-skills` in a source checkout to
-obtain it. A legacy runner may also require the Anthropic Python package and
-API-key authentication.
+obtain it.
 
 Evaluation can send prompts and skill data to a provider and incur usage
 charges. To remove the tool and reject even direct calls, start the server
 with `--no-eval` or `LOCAL_SKILLS_NO_EVAL=1`. The server checks for the runner and
-input files before starting any subprocesses. Request cancellation reaches
-both the prerequisite checks and the Python child process. Requests already
-sent to a provider cannot be recalled.
+input files before starting any subprocesses. Each evaluation runs in an empty
+temporary project. If the request is cancelled or the server stops, the
+evaluation ends with every Claude session it has started. Requests already sent
+to a provider cannot be recalled.
 
 | Argument               | Type and default                                                       |
 | ---------------------- | ---------------------------------------------------------------------- |

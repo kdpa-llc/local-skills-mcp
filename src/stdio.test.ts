@@ -60,6 +60,15 @@ describe("stdio transport", () => {
     expect(closed).toHaveBeenCalledOnce();
   });
 
+  it("tells the server that nobody sends anything any more", async () => {
+    const ended = (transport.oninputend = vi.fn());
+    await write({ id: 1, method: "a" });
+    expect(ended).toHaveBeenCalledOnce();
+    expect(closed).not.toHaveBeenCalled();
+    await answer(1);
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
   it("ignores half a request at the end", async () => {
     transport.onerror = vi.fn();
     input.end('{"jsonrpc":"2.0","id":1,"me');

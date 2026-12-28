@@ -1,24 +1,15 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
-import {
-  execFile,
-  spawn,
-  spawnSync,
-  type ChildProcessWithoutNullStreams,
-} from "child_process";
+import { execFile, spawn } from "child_process";
 
-const NEW_RUN_LOOP_CWD = path.join(
+const RUNNER_DIR = path.join(
   "vendor",
   "anthropic-skills",
   "skills",
   "skill-creator"
 );
-const NEW_RUN_LOOP_PATH = path.join(NEW_RUN_LOOP_CWD, "scripts", "run_loop.py");
-const LEGACY_RUN_LOOP_PATH = path.join(
-  "vendor",
-  "anthropic-skills",
-  "run_loop.py"
-);
+const RUNNER = path.join(RUNNER_DIR, "scripts", "run_loop.py");
 
 export interface EvaluateSkillInput {
   skill_name: string;
@@ -43,17 +34,6 @@ export interface EvaluateSkillResult {
   [key: string]: unknown;
 }
 
-type RunLoopInvocation = "module" | "script";
-
-interface PrerequisiteCheck {
-  ok: boolean;
-  pythonCommand?: string;
-  runLoopPath: string;
-  runLoopCwd: string;
-  runLoopInvocation: RunLoopInvocation;
-  missing: string[];
-}
-
 // A directory, dangling link or special file cannot serve as a runner, skill
 // or input. Follow ordinary file links and keep looking for usable defaults.
 function isRegularFile(file: string): boolean {
@@ -64,161 +44,118 @@ function isRegularFile(file: string): boolean {
   }
 }
 
-function findRunLoop(repoRoot: string): {
-  runLoopPath: string;
-  runLoopCwd: string;
-  runLoopInvocation: RunLoopInvocation;
-} | null {
-  const newPath = path.join(repoRoot, NEW_RUN_LOOP_PATH);
-  if (isRegularFile(newPath)) {
-    return {
-      runLoopPath: newPath,
-      runLoopCwd: path.join(repoRoot, NEW_RUN_LOOP_CWD),
-      runLoopInvocation: "module",
-    };
-  }
+/** On Windows the script cannot read the answers of Claude, and reports that no
+ * skill was ever used. */
+const WORKS_HERE = process.platform !== "win32";
 
-  const legacyPath = path.join(repoRoot, LEGACY_RUN_LOOP_PATH);
-  if (isRegularFile(legacyPath)) {
-    return {
-      runLoopPath: legacyPath,
-      runLoopCwd: repoRoot,
-      runLoopInvocation: "script",
-    };
-  }
-
-  return null;
-}
-
-/** An npm installation has no evaluation script, so the tool cannot work there. */
+/** An npm installation has no evaluation script. */
 export function hasEvaluator(repoRoot: string): boolean {
-  return findRunLoop(repoRoot) !== null;
+  return WORKS_HERE && isRegularFile(path.join(repoRoot, RUNNER));
 }
 
 const PROBE_TIMEOUT = 5000;
-const PYTHON_COMMANDS = ["python3", "python"];
 
-type RunLoop = NonNullable<ReturnType<typeof findRunLoop>>;
-
-function runnerRequirement(repoRoot: string) {
-  return `Anthropic run_loop.py script at ${path.join(repoRoot, NEW_RUN_LOOP_PATH)} or ${path.join(repoRoot, LEGACY_RUN_LOOP_PATH)}`;
-}
-
-function prerequisiteReport(
-  repoRoot: string,
-  runLoop: RunLoop | null,
-  pythonCommand: string | undefined,
-  hasClaude: boolean,
-  hasSdk: boolean
-): PrerequisiteCheck {
-  const missing: string[] = [];
-  if (!pythonCommand) missing.push("Python (python3 or python)");
-  if (!hasClaude) missing.push("Claude CLI (claude)");
-  if (!runLoop) missing.push(runnerRequirement(repoRoot));
-
-  if (runLoop?.runLoopInvocation === "script") {
-    if (!process.env.ANTHROPIC_API_KEY)
-      missing.push("ANTHROPIC_API_KEY environment variable");
-    if (pythonCommand && !hasSdk)
-      missing.push(
-        'Python package "anthropic" (install with: pip install anthropic)'
-      );
-  }
-  return {
-    ok: missing.length === 0,
-    pythonCommand,
-    runLoopPath: runLoop?.runLoopPath ?? path.join(repoRoot, NEW_RUN_LOOP_PATH),
-    runLoopCwd: runLoop?.runLoopCwd ?? path.join(repoRoot, NEW_RUN_LOOP_CWD),
-    runLoopInvocation: runLoop?.runLoopInvocation ?? "module",
-    missing,
-  };
-}
-
-/** Synchronous diagnostics for existing direct callers. The MCP server never calls this. */
-export function checkEvaluatePrerequisites(
-  repoRoot: string
-): PrerequisiteCheck {
-  const runLoop = findRunLoop(repoRoot);
-  const probe = (cmd: string, args = ["--version"]) =>
-    spawnSync(cmd, args, { stdio: "ignore", timeout: PROBE_TIMEOUT }).status ===
-    0;
-  const python = PYTHON_COMMANDS.find((cmd) => probe(cmd));
-  const claude = probe("claude");
-  const sdk =
-    !python ||
-    runLoop?.runLoopInvocation !== "script" ||
-    probe(python, ["-c", "import anthropic"]);
-  return prerequisiteReport(repoRoot, runLoop, python, claude, sdk);
-}
-
-/** Probe independent tools concurrently without blocking unrelated MCP requests. */
-async function probeRequirements(
-  repoRoot: string,
-  runLoop: RunLoop,
-  signal?: AbortSignal
-) {
-  async function probe(command: string, args = ["--version"]) {
+/** Look for both programs at the same time, without blocking other requests. */
+async function findPython(signal?: AbortSignal): Promise<string> {
+  async function probe(command: string) {
     signal?.throwIfAborted();
     const ok = await new Promise<boolean>((resolve) => {
       execFile(
         command,
-        args,
-        { timeout: PROBE_TIMEOUT, windowsHide: true, signal },
+        ["--version"],
+        { timeout: PROBE_TIMEOUT, signal },
         (error) => resolve(!error)
       );
     });
     signal?.throwIfAborted();
-    return ok;
+    return ok && command;
   }
-  async function findPython() {
-    for (const command of PYTHON_COMMANDS) {
-      if (await probe(command)) return command;
-    }
-  }
-  const [python, claude] = await Promise.all([findPython(), probe("claude")]);
-  const sdk =
-    !python ||
-    runLoop.runLoopInvocation !== "script" ||
-    (await probe(python, ["-c", "import anthropic"]));
-  return prerequisiteReport(repoRoot, runLoop, python, claude, sdk);
+  const [python, claude] = await Promise.all([
+    probe("python3").then((found) => found || probe("python")),
+    probe("claude"),
+  ]);
+  if (python && claude && WORKS_HERE) return python;
+  const missing = [
+    ...(WORKS_HERE ? [] : ["macOS or Linux"]),
+    ...(python ? [] : ["Python (python3 or python)"]),
+    ...(claude ? [] : ["Claude CLI (claude)"]),
+  ];
+  throw new Error(
+    `Cannot run evaluate_skill. Missing requirements: ${missing.join(", ")}`
+  );
 }
 
-function parseJsonFromOutput(output: string): EvaluateSkillResult {
-  const trimmed = output.trim();
-  if (!trimmed)
-    throw new Error("Evaluation completed but produced no JSON output.");
+/** Runs a command, and ends it with everything it has started as soon as its
+ * input closes. That happens on request, and when this process is gone. Two
+ * seconds later, it kills what ignored the first signal. */
+const UNTIL_INPUT_CLOSES = `
+exec 3<&0
+{ read -r line <&3; trap '' TERM; kill 0; sleep 2; kill -KILL 0; } >/dev/null 2>&1 &
+exec "$@" 3<&- </dev/null`;
 
-  // Only accept object results. Never unwrap an array or a JSON string
-  // merely because it happens to contain a pair of braces.
-  try {
-    const whole: unknown = JSON.parse(trimmed);
-    if (whole && typeof whole === "object" && !Array.isArray(whole))
-      return whole as EvaluateSkillResult;
-  } catch {
-    // The runner can interleave a pretty-printed result with progress logs.
-    const first = trimmed.indexOf("{");
-    const last = trimmed.lastIndexOf("}");
-    if (first >= 0 && last > first) {
-      try {
-        return JSON.parse(
-          trimmed.slice(first, last + 1)
-        ) as EvaluateSkillResult;
-      } catch {
-        for (const line of trimmed.split("\n").reverse()) {
-          if (!line.trimStart().startsWith("{")) continue;
-          try {
-            return JSON.parse(line) as EvaluateSkillResult;
-          } catch {
-            continue;
-          }
-        }
+/** The script starts a Claude session for each question. They cost money, so
+ * none of them may outlive a cancelled request or a closed server. */
+function runScript(
+  command: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv },
+  signal?: AbortSignal
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "/bin/sh",
+      ["-c", UNTIL_INPUT_CLOSES, "sh", ...command],
+      {
+        ...options,
+        // Start a process group, which "kill 0" ends.
+        detached: true,
       }
+    );
+    const stop = () => child.stdin.destroy();
+    signal?.addEventListener("abort", stop, { once: true });
+    child.once("exit", stop);
+
+    // Decode only after joining chunks. A multibyte character may straddle
+    // two data events in descriptions or diagnostic messages.
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    child.stdout.on("data", (data: Buffer) => stdout.push(data));
+    child.stderr.on("data", (data: Buffer) => stderr.push(data));
+    child.once("error", (error) =>
+      reject(new Error(`Failed to start run_loop.py: ${error.message}`))
+    );
+    child.once("close", (code) => {
+      const text = Buffer.concat(stdout).toString("utf8");
+      if (signal?.aborted) return reject(new Error("Evaluation cancelled."));
+      if (code === 0) return resolve(text);
+      const details =
+        Buffer.concat(stderr).toString("utf8").trim() ||
+        text.trim() ||
+        "No output.";
+      reject(new Error(`run_loop.py exited with code ${code}. ${details}`));
+    });
+  });
+}
+
+/** The result can stand between progress logs, on one line or on several. */
+function parseResult(output: string): EvaluateSkillResult {
+  const text = output.trim();
+  const candidates = [
+    text,
+    text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1),
+    ...text.split("\n").reverse(),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const result: unknown = JSON.parse(candidate);
+      if (result && typeof result === "object" && !Array.isArray(result))
+        return result as EvaluateSkillResult;
+      // Never take an object out of an array or a string.
+      if (candidate === text) break;
+    } catch {
+      // A log line can contain anything.
     }
   }
-
-  throw new Error(
-    "Evaluation completed but no JSON results were found in output."
-  );
+  throw new Error("The evaluation ended without a JSON result.");
 }
 
 function resolveSkillPath(input: EvaluateSkillInput, repoRoot: string): string {
@@ -323,109 +260,62 @@ export async function evaluateSkill(
   const holdout = numericOption(input, "holdout");
   const triggerThreshold = numericOption(input, "trigger_threshold");
 
-  // A packaged installation has no vendored runner. Never start a command
-  // when the checkout, selected skill or evaluation input is missing.
-  const runLoop = findRunLoop(repoRoot);
-  if (!runLoop)
+  // Never start a command when the script, the skill or the evaluation input
+  // is missing.
+  const script = path.join(repoRoot, RUNNER);
+  if (!isRegularFile(script))
     throw new Error(
-      `Cannot run evaluate_skill. Missing requirements: ${runnerRequirement(repoRoot)}`
+      `Cannot run evaluate_skill. Missing requirements: Anthropic run_loop.py script at ${script}`
     );
   const skillDir = resolveSkillPath(input, repoRoot);
   const evalSetPath = resolveEvalSetPath(input, repoRoot, skillDir);
-  const prerequisites = await probeRequirements(
-    repoRoot,
-    runLoop,
-    input.signal
-  );
-  input.signal?.throwIfAborted();
-  if (!prerequisites.ok || !prerequisites.pythonCommand) {
-    throw new Error(
-      `Cannot run evaluate_skill. Missing requirements: ${prerequisites.missing.join(", ")}`
-    );
-  }
-  const pythonCommand = prerequisites.pythonCommand;
-
+  const python = await findPython(input.signal);
   const model = input.model ?? process.env.EVALUATE_SKILL_MODEL ?? "sonnet";
+  const command = [
+    python,
+    "-m",
+    "scripts.run_loop",
+    "--skill-path",
+    skillDir,
+    "--eval-set",
+    evalSetPath,
+    "--model",
+    model,
+    "--report",
+    "none",
+    "--trigger-threshold",
+    String(triggerThreshold),
+    "--holdout",
+    String(holdout),
+    "--num-workers",
+    String(numWorkers),
+    "--runs-per-query",
+    String(runsPerQuery),
+    "--timeout",
+    String(timeoutSeconds),
+  ];
+  if (input.description_override)
+    command.push("--description", input.description_override);
+  if (input.max_iterations !== undefined)
+    command.push("--max-iterations", String(input.max_iterations));
 
-  let args: string[];
-  if (prerequisites.runLoopInvocation === "module") {
-    args = [
-      "-m",
-      "scripts.run_loop",
-      "--skill-path",
-      skillDir,
-      "--eval-set",
-      evalSetPath,
-      "--model",
-      model,
-      "--report",
-      "none",
-      "--trigger-threshold",
-      String(triggerThreshold),
-      "--holdout",
-      String(holdout),
-      "--num-workers",
-      String(numWorkers),
-      "--runs-per-query",
-      String(runsPerQuery),
-      "--timeout",
-      String(timeoutSeconds),
-    ];
-
-    if (input.description_override) {
-      args.push("--description", input.description_override);
-    }
-    if (typeof input.max_iterations === "number") {
-      args.push("--max-iterations", String(input.max_iterations));
-    }
-  } else {
-    // Backward compatibility for older run_loop.py layout.
-    args = [prerequisites.runLoopPath, "--skill-name", input.skill_name];
-
-    if (input.eval_set_path) {
-      args.push("--eval-set-path", input.eval_set_path);
-    }
-    if (typeof input.max_iterations === "number") {
-      args.push("--max-iterations", String(input.max_iterations));
-    }
-    if (input.model) {
-      args.push("--model", input.model);
-    }
+  // For each question, the script writes a command file to the nearest .claude
+  // folder, often the one in the home folder. Give it a folder of its own.
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "evaluate-skill-"));
+  try {
+    fs.mkdirSync(path.join(project, ".claude"));
+    const PYTHONPATH = [
+      path.join(repoRoot, RUNNER_DIR),
+      ...(process.env.PYTHONPATH ? [process.env.PYTHONPATH] : []),
+    ].join(path.delimiter);
+    const env = { ...process.env, PYTHONPATH };
+    const output = await runScript(
+      command,
+      { cwd: project, env },
+      input.signal
+    );
+    return parseResult(output);
+  } finally {
+    fs.rmSync(project, { recursive: true, force: true, maxRetries: 3 });
   }
-
-  const output = await new Promise<string>((resolve, reject) => {
-    const child: ChildProcessWithoutNullStreams = spawn(pythonCommand, args, {
-      cwd: prerequisites.runLoopCwd,
-      env: process.env,
-      signal: input.signal,
-    });
-
-    // Decode only after joining chunks. A multibyte character may straddle
-    // two data events in descriptions or diagnostic messages.
-    const stdout: Buffer[] = [];
-    const stderr: Buffer[] = [];
-    child.stdout.on("data", (data: Buffer) => stdout.push(Buffer.from(data)));
-    child.stderr.on("data", (data: Buffer) => stderr.push(Buffer.from(data)));
-
-    child.on("error", (error: Error) => {
-      if (error.name === "AbortError")
-        reject(new Error("Evaluation cancelled."));
-      else reject(new Error(`Failed to start run_loop.py: ${error.message}`));
-    });
-
-    child.on("close", (code: number | null) => {
-      const text = Buffer.concat(stdout).toString("utf8");
-      if (code !== 0) {
-        const details =
-          Buffer.concat(stderr).toString("utf8").trim() ||
-          text.trim() ||
-          "No output.";
-        reject(new Error(`run_loop.py exited with code ${code}. ${details}`));
-        return;
-      }
-      resolve(text);
-    });
-  });
-
-  return parseJsonFromOutput(output);
 }

@@ -240,9 +240,10 @@ alive, and transport closure and explicit shutdown both stop it.
   evaluator starts subprocesses with the server's privileges and inherited
   environment. It can consume provider resources. The tool list includes it only
   on macOS and Linux, and only if its Python runner is present. `--no-eval`
-  omits it from the tool list and rejects direct invocation. The server verifies the runner
-  and inputs first, then checks Python and the CLI concurrently. Each probe has
-  a five-second timeout. Cancellation reaches both the probes and the runner.
+  omits it from the tool list and rejects direct invocation. The server verifies
+  the runner and inputs first, then checks Python and the CLI concurrently. Each
+  probe has a five-second timeout. Cancellation ends the probes and the runner
+  with everything it has started. So does the end of the connection or the server.
 - The stdio server reserves stdout for MCP frames. Startup and transport
   diagnostics go to stderr. One-shot CLI commands print results to stdout
   without starting the transport.

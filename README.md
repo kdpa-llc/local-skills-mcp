@@ -369,8 +369,8 @@ and confirm the directory name you passed to `get_skill`.
 **What works offline?** Discovery, search, reading, checks and validation use
 the local filesystem. The optional evaluator uses Python, the skill-creator
 submodule, an authenticated Claude CLI and an eval set. The npm package omits
-the submodule, so the server does not offer the evaluator there. Evaluation can
-send data to a provider. See the
+the submodule, so the server does not offer the evaluator there. It does not
+work on Windows either. Evaluation can send data to a provider. See the
 [evaluation setup](docs/API.md#evaluate_skill) before using it.
 
 **Where can I get help?** See the [quick start](QUICK_START.md), [security
