@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## 1.3.0 (2026-12-28)
+
+- feat: use skills as / commands in Claude Code with --native-skills (#127) ([ffd70fb](https://github.com/kdpa-llc/local-skills-mcp/commit/ffd70fb)), closes [#127](https://github.com/kdpa-llc/local-skills-mcp/issues/127)
+
 ## 1.2.0 (2026-12-28)
 
 - feat: better search, offline browsing, live menus and a menu that fits (#126) ([91cb406](https://github.com/kdpa-llc/local-skills-mcp/commit/91cb406)), closes [#126](https://github.com/kdpa-llc/local-skills-mcp/issues/126)
