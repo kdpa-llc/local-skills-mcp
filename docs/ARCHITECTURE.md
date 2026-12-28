@@ -197,9 +197,9 @@ the same ranked results before paging.
 
 The header reader decodes UTF-8 in 4 KiB chunks. It stops after the first line
 of the instructions, which describes a skill without a `description`. It accepts
-CRLF and an optional BOM. A limit of 64 KiB bounds header parsing. Full prompt
-loads reuse the size from the open file handle for documents up to 256 KiB.
-Larger skill documents use Node's chunked file reader.
+CRLF and an optional BOM. A limit of 64 KiB bounds header parsing. Prompt loads
+and checks read the whole document. Up to 256 KiB, they reuse the size from the
+open file handle. Larger documents use Node's chunked file reader.
 
 Run `npm run benchmark:catalog` to measure discovery, first-page browsing,
 fresh and repeated keyword search, single loads and batched lookups. See the
