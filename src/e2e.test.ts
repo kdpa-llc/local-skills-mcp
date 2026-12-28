@@ -244,9 +244,7 @@ describe.concurrent("compiled CLI", () => {
       // eslint-disable-next-line no-empty-pattern
       client: async ({}, use) => {
         const info = { name: "e2e-test-client", version: "1.0.0" };
-        const client = new Client(info, options);
-        await use(client);
-        await client.close();
+        await use(new Client(info, options));
       },
       connect: async ({ root, client }, use) => {
         await use(async (...extra) => {
@@ -267,6 +265,10 @@ describe.concurrent("compiled CLI", () => {
               resourcesListChanged: true,
             });
         });
+        // Stop the server here, because this fixture is the only one that is
+        // always cleaned up before the root. Windows cannot delete a folder
+        // while a process runs in it.
+        await client.close();
       },
     });
 

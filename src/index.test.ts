@@ -1269,6 +1269,44 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
   );
 
   it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "reports an edit that no menu shows only for native skills (%j)",
+    async (nativeSkills, times) => {
+      vi.useFakeTimers();
+      const skill = { name: "example", rank: 0, revision: "1" };
+      const scan = vi
+        .spyOn(SkillLoader.prototype, "listSkillSummaries")
+        .mockResolvedValue([]);
+      const locate = vi
+        .spyOn(SkillLoader.prototype, "listSkillLocations")
+        .mockImplementation(() => Promise.resolve([{ ...skill }] as any));
+      try {
+        server = new LocalSkillsServer([skillsDir], {
+          watchIntervalMs: 1000,
+          resources: true,
+          nativeSkills,
+        });
+        const mock = (server as any).server;
+        mock.sendToolListChanged = vi.fn();
+        mock.sendResourceListChanged = vi.fn();
+        mock.oninitialized();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(mock.sendResourceListChanged).not.toHaveBeenCalled();
+        skill.revision = "2";
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(mock.sendResourceListChanged).toHaveBeenCalledTimes(times);
+        expect(mock.sendToolListChanged).not.toHaveBeenCalled();
+      } finally {
+        scan.mockRestore();
+        locate.mockRestore();
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it.each([
     [{}, "", false],
     [{ nativeSkills: true, resources: false }, "", true],
     [{}, "1", true],
