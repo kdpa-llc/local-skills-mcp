@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { analyzeCommits } from "@semantic-release/commit-analyzer";
+import { generateNotes } from "@semantic-release/release-notes-generator";
 import { getFileInfo } from "prettier";
 
 const generator = fileURLToPath(
@@ -90,4 +92,44 @@ test("the release commit passes the formatting check", async () => {
     ignorePath: fileURLToPath(new URL("../.prettierignore", import.meta.url)),
   });
   assert.ok(ignored);
+});
+
+test("a release follows from the commits, and its notes leave out internal work", async () => {
+  const { plugins } = readPackage(".releaserc.json");
+  const options = (name) => plugins.find(([plugin]) => plugin === name)[1];
+  const context = (...messages) => ({
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    commits: messages.map((message, i) => ({ message, hash: String(i) })),
+    logger: { log() {} },
+    options: { repositoryUrl: "https://github.com/example/skills" },
+    lastRelease: { gitTag: "v1.0.0", version: "1.0.0" },
+    nextRelease: { gitTag: "v1.1.0", version: "1.1.0" },
+  });
+  for (const [message, type] of [
+    ["feat: find skills", "minor"],
+    ["fix(deps): keep links", "patch"],
+    ["docs: explain", "patch"],
+    ["feat!: drop Node 20", "major"],
+    ["fix: keep links\n\nBREAKING CHANGE: a new format", "major"],
+    ["chore: tidy up", null],
+    ["ci: pin", null],
+  ])
+    assert.equal(
+      await analyzeCommits(
+        options("@semantic-release/commit-analyzer"),
+        context(message)
+      ),
+      type,
+      message
+    );
+  const notes = await generateNotes(
+    options("@semantic-release/release-notes-generator"),
+    context("chore: tidy up", "fix: keep links", "ci: pin", "feat: find skills")
+  );
+  assert.deepEqual(notes.match(/^(###|\*) .+?(?= \(|$)/gm), [
+    "### Features",
+    "* find skills",
+    "### Bug Fixes",
+    "* keep links",
+  ]);
 });
