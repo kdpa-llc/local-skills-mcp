@@ -266,15 +266,29 @@ describe("catalog check", () => {
     expect(report.skills).toHaveLength(1);
   });
 
-  it.skipIf(process.platform === "win32")(
-    "ignores links to non-directories and skips broken links during recursive checks",
-    async () => {
+  it.skipIf(process.platform === "win32").each([false, true])(
+    "ignores links to files and reports broken links, recursive: %j",
+    async (recursive) => {
       const file = path.join(shared, "test", "SKILL.md");
       await fs.writeFile(file, valid);
       await fs.symlink(file, path.join(shared, "link-to-file"));
-      await fs.symlink(path.join(root, "missing"), path.join(shared, "broken"));
-      const report = await checkSkills([shared], { recursive: true });
-      expect(report.valid).toBe(true);
+      expect(await checkSkills([shared], { recursive })).toMatchObject({
+        valid: true,
+        errors: [],
+      });
+
+      const missing = path.join(root, "missing");
+      await fs.mkdir(path.join(shared, "other"));
+      const links = [
+        path.join(project, "test", "SKILL.md"),
+        path.join(shared, "broken"),
+        path.join(shared, "other", "skill.md"),
+      ];
+      for (const link of links) await fs.symlink(missing, link);
+      const report = await checkSkills([shared, project], { recursive });
+      expect(report.errors).toEqual(
+        links.map((link) => link + " — The target of this link does not exist")
+      );
       expect(report.skills).toHaveLength(1);
     }
   );
