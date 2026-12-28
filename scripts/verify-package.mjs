@@ -20,7 +20,8 @@ try {
     [npm, "pack", "--json", "--ignore-scripts", "--pack-destination", temp],
     { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }
   );
-  const [artifact] = JSON.parse(packed);
+  // npm 12 names each package in an object. Before, it was a list.
+  const [artifact] = Object.values(JSON.parse(packed));
   assert.equal(artifact.name, "local-skills-mcp");
   assert.equal(path.basename(artifact.filename), artifact.filename);
   const archive = path.join(temp, artifact.filename);
