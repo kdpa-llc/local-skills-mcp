@@ -1,14 +1,37 @@
 import { oneEdit } from "./skill-name.js";
 
-/** Function words say little about which skill to pick, and almost every
- * description contains some. A query made only of these keeps all of them. */
-const STOP_WORDS = new Set(
-  (
-    "a an and are as at be by can could do does for from help how i in into is " +
-    "it its me my need of on or our please should so that the their these this " +
-    "to use using want was we what when where which who why will with would you your"
-  ).split(" ")
-);
+const wordSet = (list: string) => new Set(list.trim().split(/\s+/));
+
+/** Almost every description contains some of these small words, and they say
+ * nothing about which skill to pick. A query made only of them keeps them all. */
+const STOP_WORDS = wordSet(`
+  a about after again all already also always am an and another any anyone
+  anything are as at be because been before but by can could did do does done
+  each else ever every everyone everything for from get gets goes going got
+  had has have he help helps her here him his how i if in into is it its just
+  let like lot may maybe me might more most much must my need needs never no
+  nobody nor not nothing now of off on once only or other our out over own
+  please really same set she should since so some someone something somewhere
+  still such sure than that the their them then there these they this those
+  through to too under until up use used uses using very via want wants was
+  way we well were what when where which while who why will with within
+  without would yet you your
+`);
+
+/** What to do says less than what it is about. In a small catalog, few skills
+ * mention such a verb, so it could look as telling as "Kubernetes". */
+const TASK_WORDS = wordSet(`
+  analyse analyze audit build change check create debug deploy design develop
+  edit explain fix generate implement improve manage optimise optimize plan
+  prepare review test update write
+`);
+
+/** These say even less, but a query for one of them still finds it. */
+const WEAK_WORDS = wordSet(`
+  add best better example find give good guide guideline handle keep know look
+  make practice run show skill start take tell thing think tip tool try
+  tutorial work workflow
+`);
 
 /**
  * A query often has the short form and a skill the long one, or the reverse. A
@@ -25,6 +48,7 @@ const SHORT_FORMS = new Map(
     db: ["database"],
     dep: ["dependency"],
     dev: ["develop"],
+    doc: ["document"],
     docs: ["documentation"],
     e2e: ["end to end"],
     env: ["environment"],
@@ -91,13 +115,9 @@ const SPACED_SCRIPT = script(SPACED_CHAR, `${SIGN_WORD}|`);
 const PHRASES = LONG_FORMS.filter((long) => long.includes(" ")).map(
   (long) => `${long.replaceAll(" ", "[ \\-]")}s?(?!${SPACED_CHAR})`
 );
-const QUERY_WORD = new RegExp(
-  [
-    ...PHRASES,
-    ...[SPACED_SCRIPT, ...JOINED_SCRIPTS].map(({ word }) => word.source),
-  ].join("|"),
-  "gv"
-);
+const WORDS = [SPACED_SCRIPT, ...JOINED_SCRIPTS].map(({ word }) => word.source);
+const WORD = new RegExp(WORDS.join("|"), "gv");
+const QUERY_WORD = new RegExp([...PHRASES, ...WORDS].join("|"), "gv");
 /** Between or after other words, this is a Japanese particle or verb ending. */
 const PARTICLE = /^\p{sc=Hiragana}{1,2}$/u;
 
@@ -113,6 +133,8 @@ function scriptOf(text: string): Script {
 
 export interface SearchTerm {
   text: string;
+  /** The most that this term can count, from 0 to 1. */
+  limit: number;
   /** Forms this word could be an ending of, including the word itself. */
   bases: string[];
   /** Every word that shares a form with this one starts with one of these. */
@@ -180,16 +202,13 @@ const NOUN = new RegExp(
   `^([a-z]{1,30}?)(${Object.keys(NOUN_ENDINGS).join("|")})$`
 );
 /** These mean something else than the noun, as in "product" and "production". */
-const NOT_THE_NOUN = new Set(
-  (
-    "access active attribute authentic available commit complete composite " +
-    "contain content contract converse definite deliverable depart design " +
-    "direct disable discrete document except expedite express found inform " +
-    "invalid liquid object observable organise organize populate present " +
-    "product project public relate remote require subscript success suspense " +
-    "transit"
-  ).split(" ")
-);
+const NOT_THE_NOUN = wordSet(`
+  access active attribute authentic available commit complete composite
+  contain content contract converse definite deliverable depart design direct
+  disable discrete document except expedite express found inform invalid
+  liquid object observable organise organize populate present product project
+  public relate remote require subscript success suspense transit
+`);
 
 function withoutNounEnding(word: string): string[] {
   const match = NOUN.exec(word);
@@ -229,11 +248,21 @@ function wordBases(word: string): string[] {
     ...new Set([
       ...stems,
       ...stems.flatMap(withoutNounEnding),
-      ...stems.flatMap((stem) => SHORT_FORMS.get(stem) ?? []),
+      // "Docs" are the documentation, and not several documents.
+      ...(SHORT_FORMS.get(word) ??
+        stems.flatMap((stem) => SHORT_FORMS.get(stem) ?? [])),
       // "Next.js" is also written "nextjs".
       word.replace(/^([a-z\d]{2,30})js$/, "$1.js"),
     ]),
   ];
+}
+
+/** Every form of a word says as little as the word itself. But a "worker" or
+ * "Looker" is a thing of its own. */
+export function limitOf(word: string): number {
+  const forms = /ers?$/.test(word) ? [word] : wordStems(word);
+  if (forms.some((form) => WEAK_WORDS.has(form))) return 0.2;
+  return forms.some((form) => TASK_WORDS.has(form)) ? 0.6 : 1;
 }
 
 export function searchTerm(text: string): SearchTerm {
@@ -250,6 +279,7 @@ export function searchTerm(text: string): SearchTerm {
   starts.push(...starts.map((start) => start.replaceAll(" ", "-")));
   return {
     text,
+    limit: limitOf(text),
     bases,
     roots: [...new Set(starts)].filter(
       (start, _, all) =>
@@ -264,12 +294,21 @@ export function searchTerm(text: string): SearchTerm {
   };
 }
 
-export function searchTerms(foldedQuery: string): SearchTerm[] {
-  const words = foldedQuery.match(QUERY_WORD) ?? [];
+/** Read "can't" as "can" and "it's" as "it". Otherwise "it's" would match each
+ * skill that speaks of "the user's files". */
+const CONTRACTED = /(?<!\bca)n['’]t\b|(?<=\w)['’](?:d|ll|m|re|s|t|ve)\b/g;
+
+/** The words that say something, or all of them if none does. */
+export function contentWords(text: string, pattern = WORD): string[] {
+  const words = text.replace(CONTRACTED, "").match(pattern) ?? [];
   const content = words.filter(
     (word, i) => !STOP_WORDS.has(word) && !(i && PARTICLE.test(word))
   );
-  return [...new Set(content.length ? content : words)].map(searchTerm);
+  return content.length ? content : words;
+}
+
+export function searchTerms(foldedQuery: string): SearchTerm[] {
+  return [...new Set(contentWords(foldedQuery, QUERY_WORD))].map(searchTerm);
 }
 
 /** Look at one whole code point. Node 26 misses astral letters in a pattern
@@ -320,10 +359,10 @@ export function findTerm(text: string, term: SearchTerm): TermHit | undefined {
 /** Long inputs can repeat a phrase thousands of times. After this many partial
  * hits, another one says nothing new. */
 const MAX_PHRASE_HITS = 100;
-const LAST_WORD = new RegExp(`(?:${SIGN_WORD}|[a-z\\d]{1,40})$`);
+const LAST_WORD = new RegExp(`(?:${SIGN_WORD}|${SPACED_CHAR}{1,40})$`, "v");
 
 /** Locate the query as typed. It counts less if it ends in a longer word, and
- * little if it starts in one. A very short query has to be a complete word. */
+ * little if it starts in one. A very short last word has to be complete. */
 export function findPhrase(
   text: string,
   phrase: string,
@@ -335,18 +374,19 @@ export function findPhrase(
   // Punctuation at either end of the phrase is already an edge.
   const opens = script.one.test(phrase);
   const lastWord = phrase.search(LAST_WORD);
+  const last = lastWord < 0 ? phrase : phrase.slice(lastWord);
   let start = -1;
   let at = first;
   for (let tries = 0; at >= 0 && tries < MAX_PHRASE_HITS; tries++) {
     if (!opens || startsWord(text, at, script)) {
       const end = at + phrase.length;
-      if (lastWord < 0 || wordEnd(text, at + lastWord, script) === end)
+      if (lastWord < 0 || wordEnd(text, at + lastWord, SPACED_SCRIPT) === end)
         return { at, weight: 1 };
       if (start < 0) start = at;
     }
     at = text.indexOf(phrase, Math.max(at + 1, wordEnd(text, at, script)));
   }
-  if (!literal && !allowsPartial(phrase)) return { at: -1, weight: 0 };
+  if (!literal && !allowsPartial(last)) return { at: -1, weight: 0 };
   return start < 0 ? { at: first, weight: 0.1 } : { at: start, weight: 0.5 };
 }
 
