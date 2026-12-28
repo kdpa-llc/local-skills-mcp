@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { normalizeSkillPath } from "./skill-files.js";
+import { normalizeSkillPath, readBytes, skillRoots } from "./skill-files.js";
 import { SkillLoader } from "./skill-loader.js";
 
 describe("skill file browsing", () => {
@@ -380,5 +380,22 @@ describe("skill file browsing", () => {
     ).rejects.toThrow("changed while reading");
     expect(read.mock.calls[0][0]).toHaveLength(6);
     expect(handle.fd).toBe(-1);
+  });
+
+  it("reads exact bytes, but never a file that is too large or shrinks", async () => {
+    const file = path.join(dir, "exact.bin");
+    await fs.writeFile(file, Buffer.from([0xef, 0xbb, 0xbf, 0, 0xff]));
+    const roots = await skillRoots(dir);
+    const read = (max: number) => readBytes(roots, "docs", "exact.bin", max);
+    expect([...(await read(5)).content]).toEqual([0xef, 0xbb, 0xbf, 0, 0xff]);
+    await expect(read(4)).rejects.toThrow("larger than 4 bytes");
+
+    const handle = await fs.open(file);
+    vi.spyOn(handle, "read").mockImplementationOnce(async () => {
+      await fs.truncate(file, 0);
+      return { bytesRead: 0, buffer: Buffer.alloc(0) };
+    });
+    vi.spyOn(fs, "open").mockResolvedValueOnce(handle);
+    await expect(read(5)).rejects.toThrow("changed while reading");
   });
 });

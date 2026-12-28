@@ -28,6 +28,35 @@ const RESERVED_NAMES = new Set([
   "evaluate_skill",
 ]);
 
+/**
+ * Problems in optional fields. This server loads the skill anyway, but strict
+ * clients refuse it.
+ */
+export function optionalFieldProblems({
+  compatibility,
+  metadata,
+}: SkillDocument["frontmatter"]): string[] {
+  const problems = [];
+  if (
+    compatibility !== undefined &&
+    (typeof compatibility !== "string" ||
+      !compatibility.trim() ||
+      Array.from(compatibility).length > 500)
+  )
+    problems.push("compatibility should be a string of 1 to 500 characters");
+  if (
+    metadata !== undefined &&
+    (!metadata ||
+      typeof metadata !== "object" ||
+      Array.isArray(metadata) ||
+      !Object.values(metadata).every((value) => typeof value === "string"))
+  )
+    problems.push(
+      "metadata should map names to text, with quotes around numbers"
+    );
+  return problems;
+}
+
 export interface SkillValidationResult {
   valid: boolean;
   errors: string[];
@@ -53,8 +82,7 @@ export function validateSkillContent(
     };
   }
 
-  const { name, description, license, compatibility, metadata } =
-    parsed.frontmatter;
+  const { name, description, license } = parsed.frontmatter;
   if (typeof name !== "string" || name.trim().length === 0) {
     errors.push('SKILL.md frontmatter must include non-empty "name" field');
   } else {
@@ -81,7 +109,7 @@ export function validateSkillContent(
       'SKILL.md frontmatter must include non-empty "description" field'
     );
   } else {
-    if (description.length > 1024) {
+    if (Array.from(description).length > 1024) {
       errors.push("Skill description must be 1024 characters or fewer");
     }
     if (/[<>]/.test(description)) {
@@ -107,18 +135,7 @@ export function validateSkillContent(
   // values and keys that other clients can ignore or refuse.
   if (license !== undefined && typeof license !== "string")
     warnings.push("license should be a string");
-  if (
-    compatibility !== undefined &&
-    (typeof compatibility !== "string" ||
-      !compatibility.trim() ||
-      compatibility.length > 500)
-  )
-    warnings.push("compatibility should be a string of 1 to 500 characters");
-  if (
-    metadata !== undefined &&
-    (!metadata || typeof metadata !== "object" || Array.isArray(metadata))
-  )
-    warnings.push("metadata should be a map of names to values");
+  warnings.push(...optionalFieldProblems(parsed.frontmatter));
   const manual = parsed.frontmatter["disable-model-invocation"];
   if (manual !== undefined && typeof manual !== "boolean")
     warnings.push("disable-model-invocation should be true or false");

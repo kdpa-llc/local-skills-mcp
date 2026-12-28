@@ -50,7 +50,8 @@ export function watchCatalog(
   loader: Pick<SkillLoader, "listSkillSummaries">,
   interval: number,
   notify: MenuNotifications,
-  menuChars = DEFAULT_MENU_CHARS
+  menuChars = DEFAULT_MENU_CHARS,
+  nativeSkills?: () => Promise<unknown>
 ): () => void {
   const previous: Partial<Record<keyof MenuNotifications, string>> = {};
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -72,13 +73,20 @@ export function watchCatalog(
 
   async function poll() {
     try {
-      const skills = await loader.listSkillSummaries();
+      // Started together, both use the same scan. A client refuses a native
+      // skill that differs from its listing, so report every changed SKILL.md.
+      const [skills, native] = await Promise.all([
+        loader.listSkillSummaries(),
+        nativeSkills?.(),
+      ]);
       if (notify.tools) await update("tools", skillMenu(skills, menuChars));
       if (notify.prompts) await update("prompts", visiblePages(skills, false));
       if (notify.resources)
         await update(
           "resources",
-          visiblePages(skills.filter(offeredToAgents), true)
+          native
+            ? JSON.stringify(native)
+            : visiblePages(skills.filter(offeredToAgents), true)
         );
     } catch (error) {
       if (!stopped) console.error("[MCP] Catalog refresh failed", error);

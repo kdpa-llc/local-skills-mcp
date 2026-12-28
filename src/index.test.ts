@@ -1,11 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
-  CallToolRequestSchema,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
-  ListToolsRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
-import {
   getAllSkillsDirectories,
   LocalSkillsServer,
   SkillLoader,
@@ -14,6 +8,7 @@ import {
   parseCliOptions,
   requireSkillName,
 } from "./index.js";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import fs from "fs";
 import path from "path";
 import os from "os";
@@ -29,7 +24,7 @@ async function removeDir(dir: string) {
 }
 
 // Mock MCP SDK
-vi.mock("@modelcontextprotocol/sdk/server/index.js", () => {
+vi.mock("@modelcontextprotocol/server", async (original) => {
   class MockServer {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
     handlers = new Map<any, Function>();
@@ -48,14 +43,13 @@ vi.mock("@modelcontextprotocol/sdk/server/index.js", () => {
     }
   }
 
-  return { Server: MockServer };
+  return { ...(await original<object>()), Server: MockServer };
 });
 
-vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => {
-  return {
-    StdioServerTransport: vi.fn(),
-  };
-});
+vi.mock("@modelcontextprotocol/server/stdio", async (original) => ({
+  ...(await original<object>()),
+  serveStdio: vi.fn(),
+}));
 
 describe("getAllSkillsDirectories", () => {
   let originalCwd: string;
@@ -265,7 +259,7 @@ This is test skill content.`
     const mockServer = serverInternal.server;
 
     // Get the ListTools handler
-    const listToolsHandler = mockServer.handlers.get(ListToolsRequestSchema);
+    const listToolsHandler = mockServer.handlers.get("tools/list");
 
     expect(listToolsHandler).toBeDefined();
 
@@ -295,7 +289,7 @@ This is test skill content.`
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
 
-    const listToolsHandler = mockServer.handlers.get(ListToolsRequestSchema);
+    const listToolsHandler = mockServer.handlers.get("tools/list");
 
     const result = await listToolsHandler();
 
@@ -314,7 +308,7 @@ This is test skill content.`
     server = new LocalSkillsServer([isolatedDir]);
 
     const mockServer = (server as any).server;
-    const listToolsHandler = mockServer.handlers.get(ListToolsRequestSchema);
+    const listToolsHandler = mockServer.handlers.get("tools/list");
     const result = await listToolsHandler();
     const description = result.tools[0].description;
 
@@ -325,7 +319,7 @@ This is test skill content.`
   it("should display empty skills message when no skills directories exist", async () => {
     server = new LocalSkillsServer([]);
     const mockServer = (server as any).server;
-    const listToolsHandler = mockServer.handlers.get(ListToolsRequestSchema);
+    const listToolsHandler = mockServer.handlers.get("tools/list");
     const result = await listToolsHandler();
     const description = result.tools[0].description;
 
@@ -340,9 +334,7 @@ This is test skill content.`
     const skillNames = await serverInternal.skillLoader.discoverSkills();
     expect(skillNames).toEqual(["test-skill"]);
 
-    const listToolsHandler = serverInternal.server.handlers.get(
-      ListToolsRequestSchema
-    );
+    const listToolsHandler = serverInternal.server.handlers.get("tools/list");
     const result = await listToolsHandler();
     expect(result.tools[0].description).toContain("Available skills");
     expect(result.tools[0].description).toContain("test-skill");
@@ -355,7 +347,7 @@ This is test skill content.`
     const mockServer = serverInternal.server;
 
     // First get available skills
-    const listToolsHandler = mockServer.handlers.get(ListToolsRequestSchema);
+    const listToolsHandler = mockServer.handlers.get("tools/list");
     const listResult = await listToolsHandler();
 
     // Extract available skill names from description
@@ -372,7 +364,7 @@ This is test skill content.`
     expect(skillNames).toEqual(["test-skill"]);
 
     const testSkillName = skillNames[0];
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
     expect(callToolHandler).toBeDefined();
     const result = await callToolHandler({
       params: {
@@ -393,7 +385,7 @@ This is test skill content.`
   it("should fall back to skill name when metadata cannot be loaded", async () => {
     fs.writeFileSync(path.join(skillsDir, "test-skill", "SKILL.md"), "broken");
     server = new LocalSkillsServer([skillsDir]);
-    const list = (server as any).server.handlers.get(ListToolsRequestSchema);
+    const list = (server as any).server.handlers.get("tools/list");
     expect((await list()).tools[0].description).toMatch(/^- test-skill$/m);
   });
 
@@ -403,7 +395,7 @@ This is test skill content.`
       `---\nname: test-skill\ndescription: ${"A".repeat(1100)}\n---\nBody`
     );
     server = new LocalSkillsServer([skillsDir]);
-    const list = (server as any).server.handlers.get(ListToolsRequestSchema);
+    const list = (server as any).server.handlers.get("tools/list");
     expect((await list()).tools[0].description).toContain(
       `- test-skill: ${"A".repeat(1021)}...`
     );
@@ -415,7 +407,7 @@ This is test skill content.`
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
 
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: {
@@ -434,7 +426,7 @@ This is test skill content.`
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
 
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: {
@@ -453,7 +445,7 @@ This is test skill content.`
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
 
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: {
@@ -591,25 +583,18 @@ This is test skill content.`
     consoleErrorSpy.mockRestore();
   });
 
-  it("should run the server and connect to transport", async () => {
+  it("should run the server over stdio", async () => {
     server = new LocalSkillsServer([skillsDir]);
-
-    const serverInternal = server as any;
-    const mockServer = serverInternal.server;
 
     // Mock console.error to avoid test output noise
     const consoleErrorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
 
-    // Mock the transport's start method
-    mockServer.connect.mockResolvedValue(undefined);
-
     // Call run method
     await server.run();
 
-    // Verify connect was called
-    expect(mockServer.connect).toHaveBeenCalled();
+    expect(serveStdio).toHaveBeenCalled();
 
     // Verify console.error was called with version info
     expect(consoleErrorSpy).toHaveBeenCalledWith(
@@ -620,6 +605,41 @@ This is test skill content.`
     );
 
     consoleErrorSpy.mockRestore();
+  });
+
+  it("replaces the server when a client falls back to an older protocol", async () => {
+    const listeners = process.listenerCount("SIGINT");
+    const scan = vi
+      .spyOn(SkillLoader.prototype, "listSkillSummaries")
+      .mockResolvedValue([]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const close = vi.fn(async () => {});
+    vi.mocked(serveStdio).mockReturnValueOnce({ close });
+    try {
+      server = new LocalSkillsServer([skillsDir], { watch: true });
+      await server.run();
+      const [factory, options] = vi.mocked(serveStdio).mock.lastCall!;
+      const probe = (await factory({ era: "modern" })) as any;
+      // A client that skips the handshake never reports "initialized".
+      expect(scan).toHaveBeenCalledOnce();
+      probe.onclose();
+      expect(process.listenerCount("SIGINT")).toBe(listeners);
+      const next = (await factory({ era: "legacy" })) as any;
+      expect(next).not.toBe(probe);
+      expect(process.listenerCount("SIGINT")).toBe(listeners + 1);
+      expect(scan).toHaveBeenCalledOnce();
+      next.oninitialized();
+      expect(scan).toHaveBeenCalledTimes(2);
+      options?.onerror?.(new Error("broken pipe"));
+      expect(log).toHaveBeenLastCalledWith("[MCP Error]", expect.any(Error));
+      await server.close();
+      expect(close).toHaveBeenCalledOnce();
+      expect(next.close).toHaveBeenCalledOnce();
+      expect(process.listenerCount("SIGINT")).toBe(listeners);
+    } finally {
+      scan.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it("reports multiple roots in override order on stderr", async () => {
@@ -645,7 +665,7 @@ This is test skill content.`
     const mockServer = serverInternal.server;
     const skillLoader = serverInternal.skillLoader;
 
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     // First discover available skills
     const skillNames = await skillLoader.discoverSkills();
@@ -671,7 +691,7 @@ This is test skill content.`
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
 
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: {
@@ -690,7 +710,7 @@ This is test skill content.`
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
 
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: {
@@ -709,7 +729,7 @@ This is test skill content.`
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
 
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: {
@@ -728,7 +748,7 @@ This is test skill content.`
     const serverInternal = server as any;
     const mockServer = serverInternal.server;
 
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: {
@@ -868,7 +888,7 @@ describe("Path traversal hardening", () => {
   it("should refuse to validate a SKILL.md outside the skills directories", async () => {
     server = new LocalSkillsServer([]);
     const mockServer = (server as any).server;
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: {
@@ -919,7 +939,7 @@ describe("Path traversal hardening", () => {
   it("should refuse to evaluate a skill outside the skills directories", async () => {
     server = new LocalSkillsServer([], { noEval: false });
     const mockServer = (server as any).server;
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: {
@@ -958,7 +978,7 @@ describe("get_skill name round-trip", () => {
     server = new LocalSkillsServer([skillsDir]);
 
     const mockServer = (server as any).server;
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const first = await callToolHandler({
       params: {
@@ -992,7 +1012,7 @@ describe("get_skill name round-trip", () => {
     server = new LocalSkillsServer([skillsDir]);
 
     const mockServer = (server as any).server;
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const result = await callToolHandler({
       params: { name: "get_skill", arguments: { skill_name: "plain-skill" } },
@@ -1248,13 +1268,77 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     }
   );
 
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "reports an edit that no menu shows only for native skills (%j)",
+    async (nativeSkills, times) => {
+      vi.useFakeTimers();
+      const skill = { name: "example", rank: 0, revision: "1" };
+      const scan = vi
+        .spyOn(SkillLoader.prototype, "listSkillSummaries")
+        .mockResolvedValue([]);
+      const locate = vi
+        .spyOn(SkillLoader.prototype, "listSkillLocations")
+        .mockImplementation(() => Promise.resolve([{ ...skill }] as any));
+      try {
+        server = new LocalSkillsServer([skillsDir], {
+          watchIntervalMs: 1000,
+          resources: true,
+          nativeSkills,
+        });
+        const mock = (server as any).server;
+        mock.sendToolListChanged = vi.fn();
+        mock.sendResourceListChanged = vi.fn();
+        mock.oninitialized();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(mock.sendResourceListChanged).not.toHaveBeenCalled();
+        skill.revision = "2";
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(mock.sendResourceListChanged).toHaveBeenCalledTimes(times);
+        expect(mock.sendToolListChanged).not.toHaveBeenCalled();
+      } finally {
+        scan.mockRestore();
+        locate.mockRestore();
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it.each([
+    [{}, "", false],
+    [{ nativeSkills: true, resources: false }, "", true],
+    [{}, "1", true],
+    [{ nativeSkills: false }, "1", false],
+  ])(
+    "declares native skills only on request (%j, %j)",
+    (options, variable, active) => {
+      vi.stubEnv("LOCAL_SKILLS_NATIVE_SKILLS", variable);
+      try {
+        server = new LocalSkillsServer([skillsDir], options);
+        const { handlers, capabilities } = (server as any).server;
+        expect(handlers.has("skills/list")).toBe(active);
+        // Clients read the files of a native skill as resources.
+        expect(handlers.has("resources/read")).toBe(active);
+        expect(capabilities.capabilities.extensions).toEqual(
+          active
+            ? { "io.modelcontextprotocol/skills": { directoryRead: true } }
+            : undefined
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+
   it("enables prompt handlers for embedded servers via environment", async () => {
     vi.stubEnv("LOCAL_SKILLS_PROMPTS", "true");
     try {
       server = new LocalSkillsServer([skillsDir]);
       const handlers = (server as any).server.handlers;
-      expect(handlers.has(ListPromptsRequestSchema)).toBe(true);
-      expect(handlers.has(GetPromptRequestSchema)).toBe(true);
+      expect(handlers.has("prompts/list")).toBe(true);
+      expect(handlers.has("prompts/get")).toBe(true);
     } finally {
       vi.unstubAllEnvs();
     }
@@ -1265,9 +1349,9 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     try {
       server = new LocalSkillsServer([skillsDir]);
       const handlers = (server as any).server.handlers;
-      const { tools } = await handlers.get(ListToolsRequestSchema)();
+      const { tools } = await handlers.get("tools/list")();
       expect(tools.some((t: any) => t.name === "evaluate_skill")).toBe(false);
-      const result = await handlers.get(CallToolRequestSchema)({
+      const result = await handlers.get("tools/call")({
         params: {
           name: "evaluate_skill",
           arguments: { skill_name: "../invalid" },
@@ -1282,7 +1366,7 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
 
   it("reports non-Error rejections as MCP errors without losing the message", async () => {
     server = new LocalSkillsServer([skillsDir]);
-    const handler = (server as any).server.handlers.get(CallToolRequestSchema);
+    const handler = (server as any).server.handlers.get("tools/call");
     vi.spyOn(
       (server as any).skillLoader,
       "searchSkillsPage"
@@ -1297,7 +1381,7 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
 
   it("offers paging metadata in text and structured results for both lists", async () => {
     server = new LocalSkillsServer([skillsDir]);
-    const handler = (server as any).server.handlers.get(CallToolRequestSchema);
+    const handler = (server as any).server.handlers.get("tools/call");
     const call = async (name: string, args: Record<string, unknown>) =>
       handler({ params: { name, arguments: args } });
     const browse = async (args: Record<string, unknown> = {}) =>
@@ -1349,7 +1433,7 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
 
   it("validates matching modes and filters results on the server", async () => {
     server = new LocalSkillsServer([skillsDir]);
-    const handler = (server as any).server.handlers.get(CallToolRequestSchema);
+    const handler = (server as any).server.handlers.get("tools/call");
     const search = (match: unknown) =>
       handler({
         params: {
@@ -1367,7 +1451,7 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     server = new LocalSkillsServer([skillsDir], { resources: true });
     const mock = (server as any).server;
     expect(mock.capabilities.capabilities.resources).toEqual({});
-    const result = await mock.handlers.get(CallToolRequestSchema)({
+    const result = await mock.handlers.get("tools/call")({
       params: {
         name: "list_skill_files",
         arguments: { skill_name: "design-review" },
@@ -1390,7 +1474,7 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
 
   it("returns file metadata without duplicating page text and accepts a continuation", async () => {
     server = new LocalSkillsServer([skillsDir]);
-    const handler = (server as any).server.handlers.get(CallToolRequestSchema);
+    const handler = (server as any).server.handlers.get("tools/call");
     const read = (args: Record<string, unknown>) =>
       handler({
         params: {
@@ -1440,8 +1524,8 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
   it("should keep get_skill description short in compact mode and serve search_skills and get_skill_file", async () => {
     server = new LocalSkillsServer([skillsDir], { compact: true });
     const mockServer = (server as any).server;
-    const listToolsHandler = mockServer.handlers.get(ListToolsRequestSchema);
-    const callToolHandler = mockServer.handlers.get(CallToolRequestSchema);
+    const listToolsHandler = mockServer.handlers.get("tools/list");
+    const callToolHandler = mockServer.handlers.get("tools/call");
 
     const listed = await listToolsHandler();
     const getSkillTool = listed.tools.find((t: any) => t.name === "get_skill");
@@ -1485,9 +1569,7 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     // Empty server returns the empty-catalog message when query is omitted
     const emptyServer = new LocalSkillsServer([], { compact: true });
     try {
-      const emptyCall = (emptyServer as any).server.handlers.get(
-        CallToolRequestSchema
-      );
+      const emptyCall = (emptyServer as any).server.handlers.get("tools/call");
       const emptySearch = await emptyCall({
         params: { name: "search_skills", arguments: {} },
       });

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { mapConcurrent, scanSkills } from "./skill-discovery.js";
+import { ManifestReader } from "./skill-manifest.js";
 import {
   validateSkillFile,
   type SkillValidationResult,
@@ -18,10 +19,13 @@ export interface CatalogCheck {
   skills: SkillCheck[];
 }
 
-/** Validate the same winning files the server would serve, without running evals. */
+/**
+ * Validate the same winning files the server would serve, without running
+ * evals. With `nativeSkills`, also warn about a skill that is left out there.
+ */
 export async function checkSkills(
   directories: string[],
-  options: SkillLoaderOptions = {},
+  options: SkillLoaderOptions & { nativeSkills?: boolean } = {},
   optionalRoots: string[] = []
 ): Promise<CatalogCheck> {
   const errors: string[] = [];
@@ -44,11 +48,16 @@ export async function checkSkills(
     errors.push(
       "No skills discovered. Check your directories and discovery options."
     );
+  const manifests = options.nativeSkills ? new ManifestReader() : undefined;
   const entries = Array.from(registry).sort(([a], [b]) => a.localeCompare(b));
   const skills = await mapConcurrent(entries, async ([name, location]) => {
     const result = await validateSkillFile(
       path.join(location.path, "SKILL.md")
     );
+    if (manifests && result.valid)
+      await manifests.read(name, location.path).catch((error: Error) => {
+        result.warnings.push(`Not offered as a native skill: ${error.message}`);
+      });
     return {
       name,
       path: location.path,

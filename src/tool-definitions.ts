@@ -1,4 +1,4 @@
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { Tool } from "@modelcontextprotocol/server";
 import { MAX_FILE_BYTES, MIN_PAGE_BYTES } from "./skill-files.js";
 import { DEFAULT_LIMIT, MAX_LIMIT } from "./pagination.js";
 

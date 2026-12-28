@@ -1,11 +1,13 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import { Server } from "@modelcontextprotocol/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  Client,
+  InMemoryTransport,
+  ProtocolErrorCode,
+} from "@modelcontextprotocol/client";
 import { mapConcurrent } from "./skill-discovery.js";
 import { SkillLoader } from "./skill-loader.js";
 import { registerSkillPrompts } from "./skill-prompts.js";
@@ -54,7 +56,8 @@ describe("MCP prompt picker", () => {
     );
     await mapConcurrent(names, (name) => add(name));
     const open = vi.spyOn(fs, "open");
-    const first = await client.listPrompts();
+    // listPrompts() would join the pages.
+    const first = await client.request({ method: "prompts/list" });
     expect(first.prompts.map((prompt) => prompt.name)).toEqual(
       names.slice(0, 50)
     );
@@ -99,16 +102,16 @@ describe("MCP prompt picker", () => {
     ).toEqual(["empty"]);
     for (const cursor of ["0", "skills:1.2", "skills:99999999999999999"]) {
       await expect(client.listPrompts({ cursor })).rejects.toMatchObject({
-        code: ErrorCode.InvalidParams,
+        code: ProtocolErrorCode.InvalidParams,
       });
     }
     for (const name of ["../outside", "missing", "empty", "broken"]) {
       await expect(client.getPrompt({ name })).rejects.toMatchObject({
-        code: ErrorCode.InvalidParams,
+        code: ProtocolErrorCode.InvalidParams,
       });
     }
     await expect(
       client.getPrompt({ name: "empty", arguments: { other: "no" } })
-    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    ).rejects.toMatchObject({ code: ProtocolErrorCode.InvalidParams });
   });
 });
