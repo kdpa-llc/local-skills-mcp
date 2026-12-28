@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import {
   parseSkillDocument,
@@ -18,6 +19,13 @@ const STANDARD_FIELDS = new Set([
 /** Accept the usual ways to say when a skill applies, not only "Use when". */
 const TRIGGER_PHRASE =
   /\b(?:used?|triggers?|triggered|activates?)\b[^.]{0,40}\b(?:when(?:ever)?|any ?time|before|after|if)\b|\buse (?:this |the |it )?(?:skill )?(?:for|to|on)\b|\btriggers? (?:with|on)\b/i;
+
+/** Descriptions in other languages say this in words we cannot check. */
+const NOT_ENGLISH = /(?![a-z])\p{L}/iu;
+
+/** Chinese, Japanese and Korean need about half as many characters. */
+const DENSE_SCRIPT =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
 
 const RESERVED_NAMES = new Set([
   "get_skill",
@@ -118,13 +126,14 @@ export function validateSkillContent(
       );
     }
 
-    if (description.length < 50) {
+    const dense = description.match(DENSE_SCRIPT)?.length ?? 0;
+    if (description.length + dense < 50) {
       warnings.push(
         "Description is short (< 50 chars). Add more detail to improve skill routing."
       );
     }
 
-    if (!TRIGGER_PHRASE.test(description)) {
+    if (!TRIGGER_PHRASE.test(description) && !NOT_ENGLISH.test(description)) {
       warnings.push(
         'Description should include a "Use when ..." trigger phrase.'
       );
@@ -135,6 +144,11 @@ export function validateSkillContent(
   // values and keys that other clients can ignore or refuse.
   if (license !== undefined && typeof license !== "string")
     warnings.push("license should be a string");
+  const tools = parsed.frontmatter["allowed-tools"];
+  if (tools !== undefined && typeof tools !== "string")
+    warnings.push(
+      "allowed-tools should be a string with spaces between the tools"
+    );
   warnings.push(...optionalFieldProblems(parsed.frontmatter));
   const manual = parsed.frontmatter["disable-model-invocation"];
   if (manual !== undefined && typeof manual !== "boolean")
@@ -163,10 +177,15 @@ export async function validateSkillFile(
 ): Promise<SkillValidationResult> {
   try {
     const content = await readSkillPrefix(skillFilePath, "validation");
-    return validateSkillContent(
-      content,
-      path.basename(path.dirname(path.resolve(skillFilePath)))
-    );
+    const dir = path.dirname(path.resolve(skillFilePath));
+    const result = validateSkillContent(content, path.basename(dir));
+    // A disk that ignores case also opens "skill.md" under this name.
+    const files = await fs.readdir(dir).catch(() => ["SKILL.md"]);
+    if (!files.includes("SKILL.md"))
+      result.warnings.push(
+        "The file should be named exactly SKILL.md. Linux does not find it otherwise."
+      );
+    return result;
   } catch (error) {
     const err = error as NodeJS.ErrnoException;
     if (err.code === "ENOENT") {

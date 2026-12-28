@@ -163,6 +163,23 @@ describe("catalog check", () => {
     );
   });
 
+  it("reports a main file that only some systems find", async () => {
+    await fs.writeFile(path.join(project, "test", "SKILL.md"), valid);
+    await fs.writeFile(path.join(shared, "test", "skill.md"), valid);
+    const original = fs.stat;
+    // Behave like a disk that tells upper and lower case apart.
+    vi.spyOn(fs, "stat").mockImplementation(async (file, options) => {
+      if (file === path.join(shared, "test", "SKILL.md"))
+        throw Object.assign(new Error("missing"), { code: "ENOENT" });
+      return original(file, options);
+    });
+    const report = await checkSkills([shared, project]);
+    expect(report.errors).toEqual([
+      path.join(shared, "test", "skill.md") + " — Rename this file to SKILL.md",
+    ]);
+    expect(report.skills).toHaveLength(1);
+  });
+
   it.skipIf(process.platform === "win32")(
     "ignores links to non-directories and skips broken links during recursive checks",
     async () => {
