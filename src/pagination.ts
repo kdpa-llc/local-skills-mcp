@@ -25,11 +25,17 @@ export function makePage<T>(
   };
 }
 
-export function pageDetails({ total, offset, nextOffset }: Page<unknown>) {
+export function pageDetails({
+  total,
+  offset,
+  nextOffset,
+  corrected,
+}: Page<unknown> & Pick<SkillSearchPage, "corrected">) {
   return {
     total,
     offset,
     ...(nextOffset !== undefined ? { next_offset: nextOffset } : {}),
+    ...(corrected && { corrected }),
   };
 }
 
@@ -40,6 +46,15 @@ export function pageHint(
   return nextOffset === undefined
     ? ""
     : `\n\nShowing ${offset + 1}–${nextOffset} of ${total}. Continue with ${flag} ${nextOffset}.`;
+}
+
+function correctionNotice(corrected: Record<string, string[]> = {}): string {
+  return Object.entries(corrected)
+    .map(([word, others]) => {
+      const list = others.map((other) => `"${other}"`).join(" or ");
+      return `No skill mentions "${word}". Searched for ${list} instead.\n`;
+    })
+    .join("");
 }
 
 export function formatSearchPage(
@@ -64,7 +79,7 @@ export function formatSearchPage(
     );
     text = `${header} (${skills.length}):\n${lines.join("\n")}`;
   }
-  return text + pageHint(page, flag);
+  return correctionNotice(page.corrected) + text + pageHint(page, flag);
 }
 
 export function formatFileList(

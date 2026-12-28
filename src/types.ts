@@ -61,7 +61,10 @@ export interface Page<T> {
   nextOffset?: number;
 }
 
-export type SkillSearchPage = Page<SkillSearchResult>;
+export interface SkillSearchPage extends Page<SkillSearchResult> {
+  /** Words that no skill mentions, with the words searched for instead. */
+  corrected?: Record<string, string[]>;
+}
 
 /** Paths are relative to the skill, including for entries in a subdirectory. */
 export type SkillFileEntry =
