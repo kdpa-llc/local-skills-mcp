@@ -94,6 +94,30 @@ describe("MCP prompt picker", () => {
     });
   });
 
+  it("puts the task where the instructions ask for it", async () => {
+    const file = await add(
+      "fix-issue",
+      "Fix issue $ARGUMENTS.\nRun ${CLAUDE_SKILL_DIR}/check.sh $ARGUMENTS"
+    );
+    await add("other", "Fix $ARGUMENTS[0], $ARGUMENTS_LIST or \\$ARGUMENTS");
+    const get = async (name: string, task?: string) => {
+      const args = task === undefined ? undefined : { task };
+      const prompt = await client.getPrompt({ name, arguments: args });
+      return (prompt.messages[0].content as { text: string }).text;
+    };
+    const script = `${path.dirname(file)}/check.sh`;
+    expect(await get("fix-issue", " 12 & $& ")).toBe(
+      `Fix issue 12 & $&.\nRun ${script} 12 & $&`
+    );
+    // Without a task the agent can still see that something is missing.
+    expect(await get("fix-issue")).toBe(
+      `Fix issue $ARGUMENTS.\nRun ${script} $ARGUMENTS`
+    );
+    expect(await get("other", "12")).toBe(
+      "Fix $ARGUMENTS[0], $ARGUMENTS_LIST or \\$ARGUMENTS\n\n## Task\n\n12"
+    );
+  });
+
   it("hides malformed entries and reports invalid requests as protocol errors", async () => {
     await fs.writeFile(await add("broken"), "not a skill");
     await add("empty", "");

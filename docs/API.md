@@ -142,7 +142,8 @@ control. An agent that knows the name can still read the files.
 Returns a Markdown text block with the directory name, optional display title,
 description, source root, actual skill folder path, and prompt body. The title
 appears when it differs from the directory name. The server reads the file anew
-on every call.
+on every call. Where the instructions have `${CLAUDE_SKILL_DIR}`, it puts the
+skill's folder path, as Claude Code does.
 
 ```markdown
 # Skill: release-notes
@@ -360,9 +361,10 @@ the tools capability is advertised. No prompt body is loaded during listing.
   until it is absent. Unreadable or malformed headers are skipped. They are
   still discoverable with `search_skills`.
 - `prompts/get` accepts the directory name, resolves the current winning copy
-  and returns one text message with role `user`. A nonblank task is appended
-  under a `## Task` heading. The server adds no source paths or file contents
-  beyond the instructions themselves.
+  and returns one text message with role `user`. A nonblank task replaces every
+  `$ARGUMENTS` in the instructions, as in Claude Code. If there is none, the task
+  is appended under a `## Task` heading. The server adds no file contents, and
+  the skill's folder path only where the instructions have `${CLAUDE_SKILL_DIR}`.
 
 ```json
 {

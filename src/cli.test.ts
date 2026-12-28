@@ -186,6 +186,20 @@ describe("command-line browsing", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  it("fills in the folder of a skill like the server", async () => {
+    const dir = path.join(root, "beta");
+    const text = "Run ${CLAUDE_SKILL_DIR}/run.sh";
+    await fs.writeFile(
+      path.join(dir, "SKILL.md"),
+      `---\ndescription: Runs\n---\n${text}`
+    );
+    await run("--show", "beta");
+    expect(console.log).toHaveBeenLastCalledWith(`Run ${dir}/run.sh`);
+    await run("--show", "beta", "--json");
+    const [json] = vi.mocked(console.log).mock.lastCall!;
+    expect(JSON.parse(json)).toMatchObject({ content: text, path: dir });
+  });
+
   it("names a missing folder without changing the result on stdout", async () => {
     const missing = path.join(root, "missing");
     const layered = (...args: string[]) =>

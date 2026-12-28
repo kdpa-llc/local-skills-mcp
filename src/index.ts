@@ -20,6 +20,7 @@ import { checkSkills } from "./skill-check.js";
 import { fileURLToPath } from "url";
 import { matchMode } from "./skill-search.js";
 import { requireSkillName } from "./skill-name.js";
+import { instructions } from "./skill-document.js";
 import { formatFileList, formatSearchPage, pageDetails } from "./pagination.js";
 import { readReference, SkillLoader } from "./skill-loader.js";
 import { validateSkillFile } from "./skill-validator.js";
@@ -464,7 +465,7 @@ export class LocalSkillsServer {
       ``,
       `---`,
       ``,
-      skill.content,
+      instructions(skill),
     ];
 
     return {
