@@ -44,12 +44,12 @@ export function parseSkillDocument(content: string): SkillDocument {
 }
 
 /**
- * Clients such as Claude Code hide a skill with this field from the model. Some
- * YAML parsers also read "yes" and "on" as true. Hide the skill for those too,
- * because running it unasked is worse than having to ask for it.
+ * Clients such as Claude Code hide a skill with this field from the model. They
+ * also read "yes", "on" and "1" as true. Hide the skill for those too, because
+ * running it unasked is worse than having to ask for it.
  */
 function onlyOnRequest(frontmatter: SkillDocument["frontmatter"]): boolean {
-  return /^(?:true|yes|on)$/i.test(
+  return /^(?:true|yes|on|1)$/i.test(
     String(frontmatter["disable-model-invocation"]).trim()
   );
 }
@@ -58,7 +58,7 @@ function onlyOnRequest(frontmatter: SkillDocument["frontmatter"]): boolean {
  * for the line itself when the metadata cannot be read. */
 export function hasOnRequestLine(content: string): boolean {
   const [header] = content.split(/\n---(?:\r?\n|$)/, 1);
-  return /^["']?disable-model-invocation["']?[ \t]*:[ \t]*["']?(?:true|yes|on)\b/im.test(
+  return /^["']?disable-model-invocation["']?[ \t]*:[ \t]*["']?(?:true|yes|on|1)\b/im.test(
     header
   );
 }

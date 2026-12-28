@@ -138,6 +138,7 @@ describe("skills that only a person may start", () => {
     ["no name", `description: Ships it\n${MARK}`],
     ["a stray colon", `description: Ships. Use when: asked\n${MARK}`],
     ["a quoted key", `description: a: b\n"disable-model-invocation": "yes"\n`],
+    ["a number", "description: a: b\ndisable-model-invocation: 1\n"],
   ])("hides one whose header has %s", async (_problem, header) => {
     await fs.writeFile(
       path.join(root, "deploy", "SKILL.md"),
@@ -268,11 +269,14 @@ describe("disable-model-invocation values", () => {
     requireMetadata(parseSkillDocument(document(value)))
       .disableModelInvocation === true;
 
-  it.each(["true", "True", '"true"', "yes", "on"])("%s hides it", (value) => {
-    expect(marked(value)).toBe(true);
-  });
+  it.each(["true", "True", '"true"', "yes", "on", "1", '"1"'])(
+    "%s hides it",
+    (value) => {
+      expect(marked(value)).toBe(true);
+    }
+  );
 
-  it.each(["false", "no", '""', "null", "0", "[true, false]"])(
+  it.each(["false", "no", '""', "null", "0", "10", "[true, false]"])(
     "%s does not",
     (value) => {
       expect(marked(value)).toBe(false);
