@@ -52,6 +52,22 @@ describe("stdio transport", () => {
     expect(closed).toHaveBeenCalledOnce();
   });
 
+  it("answers a last request without a line break", async () => {
+    input.end('{"jsonrpc":"2.0","id":1,"method":"a"}');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).not.toHaveBeenCalled();
+    await answer(1);
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it("ignores half a request at the end", async () => {
+    transport.onerror = vi.fn();
+    input.end('{"jsonrpc":"2.0","id":1,"me');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(transport.onerror).not.toHaveBeenCalled();
+  });
+
   it("does not wait for cancelled requests or open subscriptions", async () => {
     await write(
       { id: 1, method: "a" },
