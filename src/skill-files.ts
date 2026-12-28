@@ -75,6 +75,16 @@ export async function skillRoots(dir: string) {
 
 type Roots = Awaited<ReturnType<typeof skillRoots>>;
 
+/** The roots for one request. Another program can remove the skill meanwhile. */
+function currentRoots(dir: string, name: string): Promise<Roots> {
+  return skillRoots(dir).catch((error) => {
+    throw new Error(
+      `Skill "${name}" changed or cannot be read. Retry the request.`,
+      { cause: error }
+    );
+  });
+}
+
 async function resolveInside(roots: Roots, relative: string, name: string) {
   const candidate = path.resolve(roots.root, relative);
   if (!isWithin(roots.root, candidate)) {
@@ -184,7 +194,7 @@ export async function listFiles(
   offset: number
 ): Promise<Page<SkillFileEntry>> {
   const size = pageSize(limit, offset);
-  const roots = await skillRoots(dir);
+  const roots = await currentRoots(dir, name);
   const target =
     relative === "." ? roots.root : await resolveInside(roots, relative, name);
   const { entries } = await readFolder(roots, relative, target, name);
@@ -267,9 +277,10 @@ async function withFile<T>(
 ): Promise<T> {
   const target = await resolveInside(roots, relative, name);
   const { handle, stat } = await openRegularFile(target, true).catch(
-    (error) => {
+    (error: NodeJS.ErrnoException) => {
+      const denied = error.code === "EACCES" || error.code === "EPERM";
       throw new Error(
-        `"${relative}" in skill "${name}" is not a regular file`,
+        `"${relative}" in skill "${name}" ${denied ? `cannot be read (${error.code})` : "is not a regular file"}`,
         { cause: error }
       );
     }
@@ -362,7 +373,7 @@ export async function readFileInsideSkill(
       `max_bytes must be an integer from ${MIN_PAGE_BYTES} to ${MAX_FILE_BYTES}`
     );
 
-  const roots = await skillRoots(dir);
+  const roots = await currentRoots(dir, name);
   const { buffer, more, totalBytes, version } = await withFile(
     roots,
     name,
