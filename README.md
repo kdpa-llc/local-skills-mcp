@@ -212,10 +212,8 @@ its own. Add `--native-skills` and point the server at your shared folders.
 {
   "mcpServers": {
     "team": {
-      "command": "npx",
+      "command": "local-skills-mcp",
       "args": [
-        "-y",
-        "local-skills-mcp",
         "--native-skills",
         "--compact",
         "--watch",
@@ -236,6 +234,8 @@ announces new and edited skills while a session is open.
   `.claude/skills`. `--only-dir` leaves them out, so they do not show up twice.
 - To use the skills that your other agents share, set `--only-dir` to
   `~/.agents/skills`.
+- Use the installed program, not `npx`. If a server takes over three seconds to
+  start, Claude Code connects without the skills.
 - It keeps the first 100 skills of each server. Directories with the highest
   priority come first. `search_skills` still finds the rest.
 - The command uses the `name` in the header, even if the folder is called
