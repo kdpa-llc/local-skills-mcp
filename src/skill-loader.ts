@@ -253,17 +253,20 @@ export class SkillLoader {
       return `Did you mean ${suggestions.map((name) => JSON.stringify(name)).join(" or ")}?`;
 
     const MAX_LISTED = 25;
-    const skills = Array.from(registry.values());
-    const offered = (await mapConcurrent(skills, readSummary))
-      .filter(offeredToAgents)
-      .map(({ name }) => name)
-      .sort();
+    const MAX_CLOSEST = 5;
+    const skills = await mapConcurrent(sortedByName(registry), readSummary);
+    const offered = skills.filter(offeredToAgents);
     if (!offered.length) return "Use the exact name of a skill.";
-    const listed = offered.slice(0, MAX_LISTED).join(", ");
+    const list = (some: { name: string }[]) =>
+      some.map(({ name }) => name).join(", ");
     const remainder = offered.length - MAX_LISTED;
-    return remainder > 0
-      ? `Available skills: ${listed} (and ${remainder} more)`
-      : `Available skills: ${listed}`;
+    if (remainder <= 0) return `Available skills: ${list(offered)}`;
+
+    // The first names of the alphabet rarely include the skill that was meant.
+    const { results } = rankedPage(offered, requested, 0, MAX_CLOSEST);
+    return results.length
+      ? `Closest matches: ${list(results)}`
+      : `Available skills: ${list(offered.slice(0, MAX_LISTED))} (and ${remainder} more)`;
   }
 
   /**
