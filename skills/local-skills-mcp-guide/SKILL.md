@@ -97,8 +97,9 @@ reports overrides and discovery errors.
 `evaluate_skill` delegates to `src/eval-runner.ts`. It uses a separate Python
 runner from the source checkout's `vendor/anthropic-skills` submodule and an
 authenticated Claude CLI. Evaluations may send information to an external
-provider and incur charges. Use mocked tests for implementation work. With
-`--no-eval` the server hides the tool and rejects direct evaluation calls.
+provider and incur charges. Use mocked tests for implementation work. The
+server lists the tool only on macOS and Linux, and only if that runner is
+present. With `--no-eval` it hides the tool and rejects direct evaluation calls.
 
 ## Verify a change
 

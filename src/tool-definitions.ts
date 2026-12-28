@@ -105,7 +105,7 @@ const evaluation: Tool = {
 /** Only the prompt loader has a description that depends on the catalog. */
 export function describeTools(
   getSkillDescription: string,
-  noEval: boolean
+  canEvaluate: boolean
 ): Tool[] {
   const tools: Tool[] = [
     {
@@ -246,6 +246,6 @@ export function describeTools(
       },
     },
   ];
-  if (!noEval) tools.push(evaluation);
+  if (canEvaluate) tools.push(evaluation);
   return tools;
 }

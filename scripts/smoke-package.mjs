@@ -229,7 +229,7 @@ async function checkQuickStart() {
     arg === "/absolute/path/to/project/skills" ? skills : arg
   );
   assert.ok(args.includes(skills));
-  assert.ok(args.includes("--no-eval"));
+  assert.ok(args.includes("--compact"));
   const calls = Array.from(
     guide.matchAll(/Call `(\w+)` with `(.+?)`/g),
     (match) => ({ name: match[1], arguments: JSON.parse(match[2]) })
@@ -334,17 +334,17 @@ try {
       "Cold package fixture content\n\n## Task\n\nTest the installed package"
     );
     const { tools } = await client.listTools();
-    for (const name of [
+    // The package has no evaluation script, so it must not offer evaluate_skill.
+    assert.deepEqual(tools.map(({ name }) => name).sort(), [
       "get_skill",
       "get_skill_file",
       "list_skill_files",
+      "search_skills",
       "validate_skill",
-      "evaluate_skill",
-    ]) {
-      const tool = tools.find((item) => item.name === name);
-      assert.ok(tool, `Required tool is missing: ${name}`);
-      assert.ok(tool.inputSchema.required.includes("skill_name"));
-    }
+    ]);
+    for (const { name, inputSchema } of tools)
+      if (name !== "search_skills")
+        assert.ok(inputSchema.required.includes("skill_name"));
     assert.match(
       tools.find((tool) => tool.name === "get_skill").description,
       /cold-fixture: Use this fixture/

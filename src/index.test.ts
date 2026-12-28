@@ -9,6 +9,7 @@ import {
   requireSkillName,
 } from "./index.js";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { hasEvaluator } from "./eval-runner.js";
 import fs from "fs";
 import path from "path";
 import os from "os";
@@ -49,6 +50,12 @@ vi.mock("@modelcontextprotocol/server", async (original) => {
 vi.mock("@modelcontextprotocol/server/stdio", async (original) => ({
   ...(await original<object>()),
   serveStdio: vi.fn(),
+}));
+
+// Most checkouts leave out the submodule with the evaluation script.
+vi.mock("./eval-runner.js", async (original) => ({
+  ...(await original<object>()),
+  hasEvaluator: vi.fn(() => true),
 }));
 
 describe("getAllSkillsDirectories", () => {
@@ -1362,6 +1369,16 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("does not list an evaluator that this installation cannot run", async () => {
+    vi.mocked(hasEvaluator).mockReturnValueOnce(false);
+    server = new LocalSkillsServer([skillsDir], { noEval: false });
+    const list = (server as any).server.handlers.get("tools/list");
+    const names = async () =>
+      (await list()).tools.map((tool: { name: string }) => tool.name);
+    expect(await names()).not.toContain("evaluate_skill");
+    expect(await names()).toContain("evaluate_skill");
   });
 
   it("reports non-Error rejections as MCP errors without losing the message", async () => {

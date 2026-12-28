@@ -18,7 +18,11 @@ vi.mock("child_process", () => ({
 
 import fs from "fs";
 import { execFile, spawnSync, spawn } from "child_process";
-import { checkEvaluatePrerequisites, evaluateSkill } from "./eval-runner.js";
+import {
+  checkEvaluatePrerequisites,
+  evaluateSkill,
+  hasEvaluator,
+} from "./eval-runner.js";
 
 /** Normalize path separators to forward slashes for cross-platform matching */
 function norm(p: string): string {
@@ -98,6 +102,16 @@ describe("eval-runner", () => {
     vi.mocked(spawnSync).mockReturnValue({ status: 1 } as any);
     vi.mocked(spawn).mockReturnValue(new EventEmitter() as any);
     vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+  });
+
+  it.each([
+    ["vendor/anthropic-skills/skills/skill-creator/scripts/run_loop.py", true],
+    ["vendor/anthropic-skills/run_loop.py", true],
+    ["vendor/anthropic-skills/README.md", false],
+  ])("needs an evaluation script (%s: %s)", (file, expected) => {
+    regular.mockImplementation((target) => norm(String(target)).endsWith(file));
+    expect(hasEvaluator("/repo")).toBe(expected);
+    expect(spawnSync).not.toHaveBeenCalled();
   });
 
   it.each([

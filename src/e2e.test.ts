@@ -1,5 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +17,13 @@ import { describe, expect, test } from "vitest";
 const cli = path.resolve(__dirname, "../dist/bin.js");
 const legacy = path.resolve(__dirname, "../dist/index.js");
 const flags = ["--no-default-dirs", "--no-builtins", "--dir", "local skills"];
+// Only a checkout with the submodule can evaluate a skill.
+const evaluator = existsSync(
+  path.resolve(
+    __dirname,
+    "../vendor/anthropic-skills/skills/skill-creator/scripts/run_loop.py"
+  )
+);
 
 interface Reply {
   id: number;
@@ -230,7 +238,9 @@ describe.concurrent("compiled CLI", () => {
       clientInfo: { name: "fallback-test", version: "1.0.0" },
     });
     expect(opened.protocolVersion).toBe("2025-11-25");
-    expect((await ask(3, "tools/list", {})).tools).toHaveLength(6);
+    expect((await ask(3, "tools/list", {})).tools).toHaveLength(
+      evaluator ? 6 : 5
+    );
     // Closing the pipe is enough. The watcher must not keep the process alive.
     child.stdin.end();
     expect(await exited).toEqual([0, null]);
@@ -284,7 +294,7 @@ describe.concurrent("compiled CLI", () => {
       expect(client.getServerCapabilities()?.completions).toBeUndefined();
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
-        "evaluate_skill",
+        ...(evaluator ? ["evaluate_skill"] : []),
         "get_skill",
         "get_skill_file",
         "list_skill_files",

@@ -286,9 +286,9 @@ the resulting prompt locally with `--only-dir ./skills --show my-skill`.
      - **Warnings**: weak descriptions, missing `Use when` trigger phrase, a `name` that differs from its directory, keys outside the Agent Skills format, empty body content.
 
 2. **evaluate_skill** (optional, requires external setup)
-   - The server can disable this tool with `--no-eval`. Evaluation may
-     send data to an external provider and incur charges. Use it only when
-     external evaluation is authorized.
+   - The server lists this tool only if it finds the Python eval loop, and
+     `--no-eval` disables it. Evaluation may send data to an external provider
+     and incur charges. Use it only when external evaluation is authorized.
    - Runs Anthropic's Python eval loop (`run_loop.py`) to optimize descriptions using eval data.
    - Requirements:
      - A source checkout with the `vendor/anthropic-skills` submodule

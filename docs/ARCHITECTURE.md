@@ -230,8 +230,9 @@ alive, and transport closure and explicit shutdown both stop it.
   They do not isolate concurrent hostile filesystem writers.
 - Directory listing, searching, reading and validation use local files. The
   evaluator starts subprocesses with the server's privileges and inherited
-  environment. It can consume provider resources. `--no-eval` omits it from
-  the tool list and rejects direct invocation. The server verifies the runner
+  environment. It can consume provider resources. The tool list includes it only
+  on macOS and Linux, and only if its Python runner is present. `--no-eval`
+  omits it from the tool list and rejects direct invocation. The server verifies the runner
   and inputs first, then checks Python and the CLI concurrently. Each probe has
   a five-second timeout. Cancellation reaches both the probes and the runner.
 - The stdio server reserves stdout for MCP frames. Startup and transport
