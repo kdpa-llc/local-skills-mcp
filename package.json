@@ -1,11 +1,12 @@
 {
   "name": "local-skills-mcp",
   "version": "1.1.0",
-  "description": "Universal MCP server enabling any LLM or AI agent to utilize expert skills from your local filesystem. Reduces context consumption through lazy loading - only skill names visible initially, full content loads on-demand. Works with Claude, Cline, custom agents, and any MCP-compatible client.",
+  "description": "Find, validate and load local SKILL.md files and their references on demand from MCP clients.",
   "type": "module",
   "main": "dist/index.js",
+  "types": "dist/index.d.ts",
   "bin": {
-    "local-skills-mcp": "dist/index.js"
+    "local-skills-mcp": "dist/bin.js"
   },
   "mcpName": "io.github.rkdpa/local-skills-mcp",
   "files": [
@@ -17,12 +18,14 @@
     "!dist/**/*.spec.d.ts",
     "skills/**/*",
     "README.md",
+    "QUICK_START.md",
+    "docs/API.md",
     "LICENSE",
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsc",
-    "watch": "tsc --watch",
+    "build": "tsc -p tsconfig.build.json",
+    "watch": "tsc -p tsconfig.build.json --watch",
     "prepare": "husky || true",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -32,21 +35,27 @@
     "test:unit": "vitest run --exclude src/integration.test.ts --exclude src/e2e.test.ts",
     "test:integration": "vitest run src/integration.test.ts",
     "test:e2e": "vitest run src/e2e.test.ts",
-    "lint": "eslint . --ext .ts",
-    "lint:fix": "eslint . --ext .ts --fix",
-    "format": "prettier --write \"**/*.{ts,json,md}\"",
-    "format:check": "prettier --check \"**/*.{ts,json,md}\"",
+    "test:scripts": "node --test \"scripts/*.test.mjs\"",
+    "verify": "npm run build && npm run typecheck && npm run lint && npm run format:check && npm run test:coverage && npm run test:scripts && node dist/bin.js --only-dir ./skills --check && npm run skills:check && npm run docs -- --treatWarningsAsErrors && npm run verify:links",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write \"**/*.{ts,js,mjs,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,js,mjs,json,md}\"",
     "typecheck": "tsc --noEmit",
+    "benchmark:cli": "npm run build && node scripts/benchmark-cli.mjs",
+    "benchmark:catalog": "npm run build && node scripts/benchmark-catalog.mjs",
+    "skills:check": "node scripts/benchmark-shipped-skills.js --check",
     "skills:benchmark-shipped": "node scripts/benchmark-shipped-skills.js",
     "skills:optimize-shipped:dry-run": "node scripts/optimize-shipped-skills.js",
     "skills:optimize-shipped": "node scripts/optimize-shipped-skills.js --apply",
+    "verify:package": "npm run build && node scripts/verify-package.mjs",
     "verify:links": "node scripts/verify-links.js",
     "generate:server-json": "node scripts/generate-server-json.js",
     "docs": "typedoc",
     "docs:watch": "typedoc --watch"
   },
   "lint-staged": {
-    "*.ts": [
+    "*.{ts,js,mjs}": [
       "eslint --fix",
       "prettier --write"
     ],
@@ -112,6 +121,7 @@
     "eslint-plugin-prettier": "^5.5.4",
     "husky": "^9.1.7",
     "lint-staged": "^17.3.0",
+    "markdown-it": "^14.3.1",
     "npm": "file:tools/system-npm",
     "prettier": "^3.7.4",
     "semantic-release": "^25.0.2",

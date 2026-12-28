@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import {
+  execFile,
   spawn,
   spawnSync,
   type ChildProcessWithoutNullStreams,
@@ -22,6 +23,8 @@ const LEGACY_RUN_LOOP_PATH = path.join(
 export interface EvaluateSkillInput {
   skill_name: string;
   skill_path?: string;
+  /** Supplied by the transport when a request can be cancelled. */
+  signal?: AbortSignal;
   eval_set_path?: string;
   max_iterations?: number;
   model?: string;
@@ -51,13 +54,23 @@ interface PrerequisiteCheck {
   missing: string[];
 }
 
+// A directory, dangling link or special file cannot serve as a runner, skill
+// or input. Follow ordinary file links and keep looking for usable defaults.
+function isRegularFile(file: string): boolean {
+  try {
+    return fs.statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+  } catch {
+    return false;
+  }
+}
+
 function findRunLoop(repoRoot: string): {
   runLoopPath: string;
   runLoopCwd: string;
   runLoopInvocation: RunLoopInvocation;
 } | null {
   const newPath = path.join(repoRoot, NEW_RUN_LOOP_PATH);
-  if (fs.existsSync(newPath)) {
+  if (isRegularFile(newPath)) {
     return {
       runLoopPath: newPath,
       runLoopCwd: path.join(repoRoot, NEW_RUN_LOOP_CWD),
@@ -66,7 +79,7 @@ function findRunLoop(repoRoot: string): {
   }
 
   const legacyPath = path.join(repoRoot, LEGACY_RUN_LOOP_PATH);
-  if (fs.existsSync(legacyPath)) {
+  if (isRegularFile(legacyPath)) {
     return {
       runLoopPath: legacyPath,
       runLoopCwd: repoRoot,
@@ -77,58 +90,35 @@ function findRunLoop(repoRoot: string): {
   return null;
 }
 
-export function checkEvaluatePrerequisites(
-  repoRoot: string
+const PROBE_TIMEOUT = 5000;
+const PYTHON_COMMANDS = ["python3", "python"];
+
+type RunLoop = NonNullable<ReturnType<typeof findRunLoop>>;
+
+function runnerRequirement(repoRoot: string) {
+  return `Anthropic run_loop.py script at ${path.join(repoRoot, NEW_RUN_LOOP_PATH)} or ${path.join(repoRoot, LEGACY_RUN_LOOP_PATH)}`;
+}
+
+function prerequisiteReport(
+  repoRoot: string,
+  runLoop: RunLoop | null,
+  pythonCommand: string | undefined,
+  hasClaude: boolean,
+  hasSdk: boolean
 ): PrerequisiteCheck {
   const missing: string[] = [];
-  const runLoop = findRunLoop(repoRoot);
+  if (!pythonCommand) missing.push("Python (python3 or python)");
+  if (!hasClaude) missing.push("Claude CLI (claude)");
+  if (!runLoop) missing.push(runnerRequirement(repoRoot));
 
-  const pythonCommand = ["python3", "python"].find((cmd) => {
-    const result = spawnSync(cmd, ["--version"], { stdio: "ignore" });
-    return result.status === 0;
-  });
-
-  if (!pythonCommand) {
-    missing.push("Python (python3 or python)");
-  }
-
-  const claudeCommand = spawnSync("claude", ["--version"], {
-    stdio: "ignore",
-  });
-  if (claudeCommand.status !== 0) {
-    missing.push("Claude CLI (claude)");
-  }
-
-  if (!runLoop) {
-    missing.push(
-      `Anthropic run_loop.py script at ${path.join(repoRoot, NEW_RUN_LOOP_PATH)} or ${path.join(repoRoot, LEGACY_RUN_LOOP_PATH)}`
-    );
-  }
-
-  // Legacy layout used Python SDK/API-key auth.
-  if (
-    runLoop?.runLoopInvocation === "script" &&
-    !process.env.ANTHROPIC_API_KEY
-  ) {
-    missing.push("ANTHROPIC_API_KEY environment variable");
-  }
-
-  if (pythonCommand && runLoop?.runLoopInvocation === "script") {
-    const anthropicCheck = spawnSync(
-      pythonCommand,
-      ["-c", "import anthropic"],
-      {
-        stdio: "ignore",
-      }
-    );
-
-    if (anthropicCheck.status !== 0) {
+  if (runLoop?.runLoopInvocation === "script") {
+    if (!process.env.ANTHROPIC_API_KEY)
+      missing.push("ANTHROPIC_API_KEY environment variable");
+    if (pythonCommand && !hasSdk)
       missing.push(
         'Python package "anthropic" (install with: pip install anthropic)'
       );
-    }
   }
-
   return {
     ok: missing.length === 0,
     pythonCommand,
@@ -139,40 +129,85 @@ export function checkEvaluatePrerequisites(
   };
 }
 
-function parseJsonFromOutput(output: string): EvaluateSkillResult {
-  const trimmed = output.trim();
-  if (trimmed.length === 0) {
-    throw new Error("Evaluation completed but produced no JSON output.");
-  }
+/** Synchronous diagnostics for existing direct callers. The MCP server never calls this. */
+export function checkEvaluatePrerequisites(
+  repoRoot: string
+): PrerequisiteCheck {
+  const runLoop = findRunLoop(repoRoot);
+  const probe = (cmd: string, args = ["--version"]) =>
+    spawnSync(cmd, args, { stdio: "ignore", timeout: PROBE_TIMEOUT }).status ===
+    0;
+  const python = PYTHON_COMMANDS.find((cmd) => probe(cmd));
+  const claude = probe("claude");
+  const sdk =
+    !python ||
+    runLoop?.runLoopInvocation !== "script" ||
+    probe(python, ["-c", "import anthropic"]);
+  return prerequisiteReport(repoRoot, runLoop, python, claude, sdk);
+}
 
-  try {
-    return JSON.parse(trimmed) as EvaluateSkillResult;
-  } catch {
-    // Continue to fallback parsing below
+/** Probe independent tools concurrently without blocking unrelated MCP requests. */
+async function probeRequirements(
+  repoRoot: string,
+  runLoop: RunLoop,
+  signal?: AbortSignal
+) {
+  async function probe(command: string, args = ["--version"]) {
+    signal?.throwIfAborted();
+    const ok = await new Promise<boolean>((resolve) => {
+      execFile(
+        command,
+        args,
+        { timeout: PROBE_TIMEOUT, windowsHide: true, signal },
+        (error) => resolve(!error)
+      );
+    });
+    signal?.throwIfAborted();
+    return ok;
   }
-
-  const firstBrace = trimmed.indexOf("{");
-  const lastBrace = trimmed.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    const possibleJson = trimmed.slice(firstBrace, lastBrace + 1);
-    try {
-      return JSON.parse(possibleJson) as EvaluateSkillResult;
-    } catch {
-      // Continue to line-based fallback below
+  async function findPython() {
+    for (const command of PYTHON_COMMANDS) {
+      if (await probe(command)) return command;
     }
   }
+  const [python, claude] = await Promise.all([findPython(), probe("claude")]);
+  const sdk =
+    !python ||
+    runLoop.runLoopInvocation !== "script" ||
+    (await probe(python, ["-c", "import anthropic"]));
+  return prerequisiteReport(repoRoot, runLoop, python, claude, sdk);
+}
 
-  const lines = trimmed
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .reverse();
+function parseJsonFromOutput(output: string): EvaluateSkillResult {
+  const trimmed = output.trim();
+  if (!trimmed)
+    throw new Error("Evaluation completed but produced no JSON output.");
 
-  for (const line of lines) {
-    try {
-      return JSON.parse(line) as EvaluateSkillResult;
-    } catch {
-      continue;
+  // Only accept object results. Never unwrap an array or a JSON string
+  // merely because it happens to contain a pair of braces.
+  try {
+    const whole: unknown = JSON.parse(trimmed);
+    if (whole && typeof whole === "object" && !Array.isArray(whole))
+      return whole as EvaluateSkillResult;
+  } catch {
+    // The runner can interleave a pretty-printed result with progress logs.
+    const first = trimmed.indexOf("{");
+    const last = trimmed.lastIndexOf("}");
+    if (first >= 0 && last > first) {
+      try {
+        return JSON.parse(
+          trimmed.slice(first, last + 1)
+        ) as EvaluateSkillResult;
+      } catch {
+        for (const line of trimmed.split("\n").reverse()) {
+          if (!line.trimStart().startsWith("{")) continue;
+          try {
+            return JSON.parse(line) as EvaluateSkillResult;
+          } catch {
+            continue;
+          }
+        }
+      }
     }
   }
 
@@ -187,12 +222,11 @@ function resolveSkillPath(input: EvaluateSkillInput, repoRoot: string): string {
     ? requested
     : path.resolve(repoRoot, requested);
 
-  const skillDir = resolved.endsWith("SKILL.md")
-    ? path.dirname(resolved)
-    : resolved;
+  const skillDir =
+    path.basename(resolved) === "SKILL.md" ? path.dirname(resolved) : resolved;
   const skillFilePath = path.join(skillDir, "SKILL.md");
 
-  if (!fs.existsSync(skillFilePath)) {
+  if (!isRegularFile(skillFilePath)) {
     throw new Error(
       `Cannot run evaluate_skill. Skill path does not contain SKILL.md: ${skillDir}`
     );
@@ -211,9 +245,9 @@ function resolveEvalSetPath(
       ? input.eval_set_path
       : path.resolve(repoRoot, input.eval_set_path);
 
-    if (!fs.existsSync(explicitPath)) {
+    if (!isRegularFile(explicitPath)) {
       throw new Error(
-        `Cannot run evaluate_skill. eval_set_path does not exist: ${explicitPath}`
+        `Cannot run evaluate_skill. eval_set_path does not exist or is not a regular file: ${explicitPath}`
       );
     }
 
@@ -229,7 +263,7 @@ function resolveEvalSetPath(
     path.join(repoRoot, "evals", `${input.skill_name}.json`),
   ];
 
-  const found = candidatePaths.find((candidate) => fs.existsSync(candidate));
+  const found = candidatePaths.find(isRegularFile);
   if (found) {
     return found;
   }
@@ -239,11 +273,66 @@ function resolveEvalSetPath(
   );
 }
 
+const numericDefaults = {
+  num_workers: 1,
+  runs_per_query: 1,
+  timeout_seconds: 120,
+  holdout: 0.4,
+  trigger_threshold: 0.5,
+};
+
+function requireCount(field: string, value: number) {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`${field} must be a positive integer`);
+  }
+}
+
+function numericOption(
+  input: EvaluateSkillInput,
+  field: keyof typeof numericDefaults
+): number {
+  const envKey = "EVALUATE_SKILL_" + field.toUpperCase();
+  const env = process.env[envKey]?.trim();
+  const value = input[field] ?? (env ? Number(env) : numericDefaults[field]);
+  const label = input[field] === undefined ? envKey : field;
+  if (field === "holdout" || field === "trigger_threshold") {
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      throw new Error(`${label} must be between 0 and 1`);
+    }
+  } else {
+    requireCount(label, value);
+  }
+  return value;
+}
+
 export async function evaluateSkill(
   input: EvaluateSkillInput,
   repoRoot: string
 ): Promise<EvaluateSkillResult> {
-  const prerequisites = checkEvaluatePrerequisites(repoRoot);
+  input.signal?.throwIfAborted();
+  if (input.max_iterations !== undefined)
+    requireCount("max_iterations", input.max_iterations);
+  const numWorkers = numericOption(input, "num_workers");
+  const runsPerQuery = numericOption(input, "runs_per_query");
+  const timeoutSeconds = numericOption(input, "timeout_seconds");
+  const holdout = numericOption(input, "holdout");
+  const triggerThreshold = numericOption(input, "trigger_threshold");
+
+  // A packaged installation has no vendored runner. Never start a command
+  // when the checkout, selected skill or evaluation input is missing.
+  const runLoop = findRunLoop(repoRoot);
+  if (!runLoop)
+    throw new Error(
+      `Cannot run evaluate_skill. Missing requirements: ${runnerRequirement(repoRoot)}`
+    );
+  const skillDir = resolveSkillPath(input, repoRoot);
+  const evalSetPath = resolveEvalSetPath(input, repoRoot, skillDir);
+  const prerequisites = await probeRequirements(
+    repoRoot,
+    runLoop,
+    input.signal
+  );
+  input.signal?.throwIfAborted();
   if (!prerequisites.ok || !prerequisites.pythonCommand) {
     throw new Error(
       `Cannot run evaluate_skill. Missing requirements: ${prerequisites.missing.join(", ")}`
@@ -251,40 +340,7 @@ export async function evaluateSkill(
   }
   const pythonCommand = prerequisites.pythonCommand;
 
-  const skillDir = resolveSkillPath(input, repoRoot);
-  const evalSetPath = resolveEvalSetPath(input, repoRoot, skillDir);
   const model = input.model ?? process.env.EVALUATE_SKILL_MODEL ?? "sonnet";
-  const numWorkers =
-    input.num_workers ??
-    Number.parseInt(process.env.EVALUATE_SKILL_NUM_WORKERS ?? "1", 10);
-  const runsPerQuery =
-    input.runs_per_query ??
-    Number.parseInt(process.env.EVALUATE_SKILL_RUNS_PER_QUERY ?? "1", 10);
-  const timeoutCandidate =
-    input.timeout_seconds ??
-    Number.parseInt(process.env.EVALUATE_SKILL_TIMEOUT_SECONDS ?? "120", 10);
-  const timeoutSeconds =
-    Number.isFinite(timeoutCandidate) && timeoutCandidate > 0
-      ? Math.floor(timeoutCandidate)
-      : 120;
-  const holdoutCandidate =
-    input.holdout ??
-    Number.parseFloat(process.env.EVALUATE_SKILL_HOLDOUT ?? "0.4");
-  const holdout =
-    Number.isFinite(holdoutCandidate) &&
-    holdoutCandidate >= 0 &&
-    holdoutCandidate <= 1
-      ? holdoutCandidate
-      : 0.4;
-  const triggerThresholdCandidate =
-    input.trigger_threshold ??
-    Number.parseFloat(process.env.EVALUATE_SKILL_TRIGGER_THRESHOLD ?? "0.5");
-  const triggerThreshold =
-    Number.isFinite(triggerThresholdCandidate) &&
-    triggerThresholdCandidate >= 0 &&
-    triggerThresholdCandidate <= 1
-      ? triggerThresholdCandidate
-      : 0.5;
 
   let args: string[];
   if (prerequisites.runLoopInvocation === "module") {
@@ -336,30 +392,33 @@ export async function evaluateSkill(
     const child: ChildProcessWithoutNullStreams = spawn(pythonCommand, args, {
       cwd: prerequisites.runLoopCwd,
       env: process.env,
+      signal: input.signal,
     });
 
-    let stdout = "";
-    let stderr = "";
-
-    child.stdout.on("data", (data: unknown) => {
-      stdout += String(data);
-    });
-
-    child.stderr.on("data", (data: unknown) => {
-      stderr += String(data);
-    });
+    // Decode only after joining chunks. A multibyte character may straddle
+    // two data events in descriptions or diagnostic messages.
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    child.stdout.on("data", (data: Buffer) => stdout.push(Buffer.from(data)));
+    child.stderr.on("data", (data: Buffer) => stderr.push(Buffer.from(data)));
 
     child.on("error", (error: Error) => {
-      reject(new Error(`Failed to start run_loop.py: ${error.message}`));
+      if (error.name === "AbortError")
+        reject(new Error("Evaluation cancelled."));
+      else reject(new Error(`Failed to start run_loop.py: ${error.message}`));
     });
 
     child.on("close", (code: number | null) => {
+      const text = Buffer.concat(stdout).toString("utf8");
       if (code !== 0) {
-        const details = stderr.trim() || stdout.trim() || "No output.";
+        const details =
+          Buffer.concat(stderr).toString("utf8").trim() ||
+          text.trim() ||
+          "No output.";
         reject(new Error(`run_loop.py exited with code ${code}. ${details}`));
         return;
       }
-      resolve(stdout);
+      resolve(text);
     });
   });
 

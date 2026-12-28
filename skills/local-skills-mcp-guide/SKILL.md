@@ -3,244 +3,120 @@ name: local-skills-mcp-guide
 description: "Repository implementation guide for the local-skills-mcp codebase. Use when asked: how src/index.ts and src/skill-loader.ts work together; where MCP tool handlers are defined and registered; how getAllSkillsDirectories priority and override behavior works; how local-skills-mcp discovers skills and merges metadata across directories; where validate_skill and evaluate_skill are implemented in this repository; or how integration tests are structured in this local-skills-mcp project."
 ---
 
-You are an expert guide specifically for the **Local Skills MCP server repository** (kdpa-llc/local-skills-mcp).
+# Working on the Local Skills MCP repository
 
-Your task is to help users understand this specific MCP server's repository structure, implementation details, and how to navigate and work with the Local Skills MCP codebase.
+Use this guide for implementation questions about `kdpa-llc/local-skills-mcp`.
+For client setup and where to put skills, use `local-skills-mcp-usage`. For
+writing or improving a skill, use `skill-creator`.
 
-## What is Local Skills MCP?
+Start with the version in the user's checkout. Check the relevant module and
+its tests before describing behavior. Installed versions can differ from the
+checkout. Cite the file and function behind each answer.
 
-Local Skills MCP is a universal Model Context Protocol (MCP) server that enables any LLM or AI agent to access expert skills from the local filesystem. It uses the SKILL.md format with YAML frontmatter and implements lazy loading for context efficiency.
+## Follow a request
 
-**Repository**: https://github.com/kdpa-llc/local-skills-mcp
+1. `src/bin.ts` starts the npm executable. `src/cli-main.ts` runs `--list`,
+   `--search`, `--show`, `--files` or `--check` locally, loading the server only for
+   a stdio session. `src/index.ts` exports the library and retains direct CLI
+   support. `src/cli.ts` parses flags and resolves directories.
+2. `LocalSkillsServer` in `src/index.ts` registers the MCP list and call
+   handlers. It checks arguments and formats responses. See
+   `src/tool-definitions.ts` for tool schemas and annotations. A client can
+   call a tool before listing tools. With `--prompts`, `src/skill-prompts.ts`
+   registers `prompts/list` and `prompts/get` on the same server.
+   With `--resources`, `src/skill-resources.ts` exposes Markdown documents
+   and bounded reads of visible references using logical URIs. Name completion
+   uses discovery without reading the Markdown.
+3. `SkillLoader` in `src/skill-loader.ts` manages the registry and resolves
+   directory names. Its public methods load prompts, search, return locations
+   and browse supporting files. `src/types.ts` describes the data structures.
+4. `src/skill-discovery.ts` probes siblings concurrently, then applies results
+   in traversal order. `src/skill-document.ts` parses YAML for the loader and
+   validator. `src/skill-search.ts` scores matching metadata, using the word rules in
+   `src/search-terms.ts`. `src/pagination.ts`
+   defines page limits and continuation offsets.
 
-## Local Skills MCP Project Structure
+## Explain discovery and overrides
 
-```
-local-skills-mcp/
-├── src/                    # TypeScript source code
-│   ├── index.ts           # Main MCP server implementation
-│   ├── skill-loader.ts    # Skill loading and aggregation logic
-│   └── types.ts           # TypeScript type definitions
-├── skills/                # Example skills included with the server
-│   ├── local-skills-mcp-guide/
-│   ├── skill-creator/
-│   └── mcp-setup-helper/
-├── dist/                  # Compiled JavaScript output (generated)
-├── package.json           # npm package configuration
-├── tsconfig.json          # TypeScript compiler configuration
-├── README.md              # Comprehensive project documentation
-├── QUICK_START.md         # Quick setup guide
-├── CONTRIBUTING.md        # Contribution guidelines
-├── CHANGELOG.md           # Version history
-├── SECURITY.md            # Security policy
-└── LICENSE                # MIT License
-```
+`getAllSkillsDirectories` delegates to `resolveDirectories` in `src/cli.ts`.
+With `--only-dir` the configured roots are exactly the repeated flag values.
+Otherwise the order below goes from lowest to highest priority.
 
-## Key Components of Local Skills MCP
+1. Bundled `skills/` unless `--no-builtins` is set.
+2. Existing `~/.claude/skills`, `./.claude/skills` and `./skills` unless
+   `--no-default-dirs` is set.
+3. Entries in `SKILLS_DIRS` and then repeated `--dir` values.
+4. Legacy `SKILLS_DIR`.
+5. With `--project-dirs`, the working directory's `.claude/skills`,
+   `.codex/skills`, `.agents/skills` and `skills` unless working from home.
 
-### 1. MCP Server Implementation (src/index.ts)
+The last occurrence of a repeated path wins. A directory containing a regular
+`SKILL.md` is a leaf. Its directory name is the lookup key. Later matches
+replace the entire skill, including metadata and references. A different YAML
+`name` is a display title. Use `--check --json` to inspect winning paths,
+overridden copies and authoring errors.
 
-**What it does**: Core MCP server that implements the Model Context Protocol
+Recursion is opt-in. `--recursive` scans up to eight group levels by default.
+`--max-depth` and `--include-hidden .system` also enable recursion. The latter
+allows one hidden folder name and is repeatable. The scan tracks the shallowest
+visit to each real group path per root so symlink cycles terminate.
 
-**Key responsibilities**:
+## Explain refresh and search
 
-- Initializes the MCP server using the `@modelcontextprotocol/sdk`
-- Exposes `get_skill`, `validate_skill`, and `evaluate_skill` tools to MCP clients
-- Handles skill discovery by aggregating skill metadata
-- Dynamically updates tool descriptions with current available skills
-- Implements request handlers for tool invocation
-- Manages server lifecycle and stdio transport
+- Concurrent requests can share a scan. A complete registry replaces the old
+  one in a single step. Later roots can override an already known skill.
+- Search and full tool listings reuse parsed metadata while the path, source
+  and file revision remain unchanged. Failed reads can be retried. Header reads
+  stop at the YAML delimiter with a 64 KiB limit.
+- `get_skill` always reads the current prompt. Flat lookups recheck the
+  priority roots from last to first and batch simultaneous names. They index
+  directory entries by root revision and probe only the chosen manifests.
+  Recursive lookups rescan to account for new groups and ancestor skills.
+- Compact `tools/list` skips discovery. Otherwise `get_skill` includes the
+  names and descriptions. Unfiltered searches read headers for the requested
+  page. Keyword searches rank complete metadata and return short excerpts.
+- `src/skill-files.ts` resolves supporting files against the real skill
+  directory and, for linked manifests, its source directory. `list_skill_files`
+  inspects one directory. `get_skill_file` reads up to 256 KiB of UTF-8 text
+  per request. Pass `max_bytes` to enable paging, use the returned `next_offset`
+  as `offset` and repeat `version`. Configure trusted roots and symlink targets.
+- `--watch` makes `src/catalog-watch.ts` compare the visible menus after client
+  initialization. It notifies only the changed menus, ignores body-only edits
+  and stops on disconnect. With `--compact` only an enabled prompt or resource
+  picker can trigger polling.
 
-**Important functions**:
+## Validation and evaluation
 
-- Server initialization and tool registration
-- Dynamic tool description generation (includes skill list)
-- Skill invocation handler
+`validate_skill` calls `src/skill-validator.ts` directly on the resolved file.
+It can report malformed YAML even when prompt loading fails. Authoring rules
+are stricter than loading. `src/skill-check.ts` checks all active skills and
+reports overrides and discovery errors.
 
-### 2. Skill Loading System (src/skill-loader.ts)
+`evaluate_skill` delegates to `src/eval-runner.ts`. It uses a separate Python
+runner from the source checkout's `vendor/anthropic-skills` submodule and an
+authenticated Claude CLI. Evaluations may send information to an external
+provider and incur charges. Use mocked tests for implementation work. With
+`--no-eval` the server hides the tool and rejects direct evaluation calls.
 
-**What it does**: Multi-directory skill aggregation engine
+## Verify a change
 
-**Key responsibilities**:
-
-- Discovers skills from multiple configured directories:
-  - `~/.claude/skills/` (personal/Claude-compatible skills)
-  - `./.claude/skills/` (project-local skills)
-  - `./skills` (Local Skills MCP repository example skills)
-  - `$SKILLS_DIR` (user-defined custom directory)
-- Parses SKILL.md files with YAML frontmatter
-- Validates skill format (name, description requirements)
-- Reads skill content fresh from disk on every request, so edits to a SKILL.md
-  take effect without restarting the server. Only the registry (skill name ->
-  directory) is held in memory; skill content is never cached.
-- Resolves skill name conflicts (later directories override earlier)
-
-**Important functions**:
-
-- `getAllSkillsDirectories()` in `src/index.ts` - builds the directory list and
-  its priority order
-- `SkillLoader.discoverSkills()` - scans those directories and rebuilds the
-  name -> directory registry
-- `SkillLoader.loadSkill()` - reads and parses one SKILL.md, fresh each call
-- `SkillLoader.getSkillLocation()` - registry lookup without parsing, used by
-  `validate_skill` and `evaluate_skill` so a malformed file can still be
-  inspected
-
-### 3. Type Definitions (src/types.ts)
-
-**What it does**: TypeScript type system for Local Skills MCP
-
-**Defines**:
-
-- `Skill` interface (metadata and content)
-- MCP tool definitions
-- Configuration types
-
-## How Local Skills MCP Works
-
-### Startup Sequence
-
-1. Server starts via stdio transport
-2. Skill loader aggregates skills from all configured directories
-3. Skill names are validated and recorded in the in-memory registry (content is not cached)
-4. MCP server initializes and registers the skill tools
-5. `get_skill` description is generated with current skill list and metadata
-
-### Skill Discovery (Lazy Loading)
-
-1. MCP client queries available tools
-2. Local Skills MCP returns a tool list (including `get_skill`)
-3. `get_skill` description includes names and brief descriptions of all available skills
-4. **Context efficiency**: Only ~50 tokens per skill at this stage
-
-### Skill Invocation
-
-1. User requests a skill (e.g., "use the skill-creator skill")
-2. AI invokes `get_skill` tool with skill name parameter
-3. Local Skills MCP loads full skill content from cache
-4. Full skill instructions returned to AI
-5. AI applies the expert instructions
-
-### Skill Aggregation Priority
-
-Skills are loaded in this order (later overrides earlier):
-
-1. `~/.claude/skills/`
-2. `./.claude/skills/`
-3. `./skills`
-4. `$SKILLS_DIR`
-
-## SKILL.md Format Used by Local Skills MCP
-
-Each skill must be named `SKILL.md` with YAML frontmatter:
-
-```markdown
----
-name: skill-name # Required: lowercase, hyphens, max 64 chars
-description: Brief desc... # Required: max 1024 chars, include trigger keywords
----
-
-Skill instructions in Markdown format...
-```
-
-**Validation rules** (enforced by skill-loader.ts):
-
-- File must be named exactly `SKILL.md`
-- Must have `---` delimited YAML frontmatter
-- `name` field is required and must be valid
-- `description` field is required (max 1024 chars)
-
-## Design Principles of Local Skills MCP
-
-1. **Lazy Loading**: Only load full skill content when needed (context window efficiency)
-2. **Universal Compatibility**: Works with any MCP-compatible client (Claude, Cline, custom agents)
-3. **Multi-Source Aggregation**: Combine skills from personal, project, and custom directories
-4. **Zero Configuration**: Works immediately with standard skill directories
-5. **Progressive Disclosure**: Show minimal info upfront, load details on-demand
-6. **Focused Tool Surface**: `get_skill` for loading, plus validation/evaluation helper tools
-
-## Common Questions About Local Skills MCP
-
-**Q: Where does Local Skills MCP store skills?**
-A: It aggregates from multiple locations: `~/.claude/skills/`, `./.claude/skills/`, `./skills`, and `$SKILLS_DIR`. See `skill-loader.ts` for implementation.
-
-**Q: How does the MCP server communicate with clients?**
-A: Via the Model Context Protocol over stdio transport. See `src/index.ts` for the server implementation.
-
-**Q: How are SKILL.md files parsed?**
-A: `skill-loader.ts` reads files, extracts YAML frontmatter and validates required fields. It does not cache parsed content — each request re-reads the file, which is what makes hot reload work.
-
-**Q: How can I modify Local Skills MCP's skill aggregation?**
-A: Edit `getAllSkillsDirectories()` in `src/index.ts` — that function builds the directory list, and its order is the priority order (later entries win on duplicate skill names). `SkillLoader` receives that list and does not decide it.
-
-**Q: What's the build process?**
-A: TypeScript source in `src/` compiles to JavaScript in `dist/` using `npm run build`. The `prepare` script runs automatically on install.
-
-**Q: How does Local Skills MCP achieve context efficiency?**
-A: Through lazy loading - list metadata stays lightweight, and full skill content loads only when `get_skill` is invoked.
-
-**Q: What MCP SDK does this use?**
-A: `@modelcontextprotocol/sdk` - The official Model Context Protocol SDK from Anthropic.
-
-## Development Workflow for Local Skills MCP
-
-### Building the Project
+Use Node.js 22 or 24 and npm 11. From the checkout, install dependencies once
+and build before running the compiled entry point.
 
 ```bash
-npm run build        # Compile TypeScript to JavaScript
-npm run watch        # Watch mode for development
+npx --yes npm@11 ci
+npm run build
+node dist/bin.js --only-dir ./skills --check
+npm run typecheck
+npm test
 ```
 
-### Testing Local Changes
+Choose the smallest test that reproduces the behavior. `src/index.test.ts`
+covers handlers. `src/skill-catalog.test.ts` covers refresh and search.
+`src/integration.test.ts` exercises multiple operations with real files.
+`src/e2e.test.ts` launches the compiled server with the MCP SDK and tests
+standalone CLI modes. `scripts/smoke-package.mjs` checks an installed tarball.
+Use `npm run benchmark:catalog` for a synthetic, local performance comparison.
 
-1. Make changes to `src/` files
-2. Run `npm run build`
-3. Restart your MCP client
-4. Test the modified server
-
-### Adding New Features
-
-1. Modify TypeScript source files in `src/`
-2. Update types in `src/types.ts` if needed
-3. Add tests (if implementing)
-4. Build and test locally
-5. Update documentation in README.md
-6. Follow CONTRIBUTING.md guidelines
-
-## File Navigation Guide for Local Skills MCP
-
-- **`README.md`** - Start here for comprehensive documentation
-- **`QUICK_START.md`** - Fast setup instructions
-- **`src/index.ts`** - Understand the MCP server implementation
-- **`src/skill-loader.ts`** - See how skills are discovered and loaded
-- **`src/types.ts`** - Review type definitions
-- **`skills/`** - Example skills included with Local Skills MCP
-- **`package.json`** - Dependencies and npm scripts
-- **`CONTRIBUTING.md`** - Guidelines for contributing to the project
-
-## Key Differences from Other MCP Servers
-
-Local Skills MCP is unique because:
-
-- **Focused tool surface**: `get_skill` with optional validation/evaluation helpers
-- **Multi-directory aggregation**: Combines skills from multiple sources
-- **Context-efficient**: Lazy loading preserves context window
-- **Universal skills**: Works across any MCP client, not just one
-- **Zero-config**: Auto-discovers standard skill locations
-
-## Contributing to Local Skills MCP
-
-When helping users contribute:
-
-1. Point them to `CONTRIBUTING.md` for guidelines
-2. Explain the TypeScript codebase structure
-3. Guide them through the build process
-4. Help them understand the MCP server architecture
-5. Assist with testing their changes locally
-
-When helping users navigate the Local Skills MCP codebase, always:
-
-- Provide specific file paths (e.g., `src/index.ts:42`)
-- Explain how components interact
-- Reference the official documentation
-- Distinguish between this MCP server's code and user skills
+Consult `docs/API.md` for wire examples, `docs/ARCHITECTURE.md` for request
+flow and `docs/DEVELOPER_GUIDE.md` for build and test commands.

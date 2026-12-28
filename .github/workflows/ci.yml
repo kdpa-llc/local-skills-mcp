@@ -14,7 +14,7 @@ jobs:
 
     strategy:
       matrix:
-        node: [22, 24]
+        node: [22, 24, 26]
         os: [ubuntu-latest, windows-latest, macos-latest]
       fail-fast: false
 
@@ -50,8 +50,8 @@ jobs:
       - name: Run type check
         run: npm run typecheck
 
-      - name: Verify coverage evidence helper
-        run: node --test scripts/record-coverage-evidence.test.mjs
+      - name: Test coverage and evaluation helpers offline
+        run: npm run test:scripts
 
       - name: Prepare coverage evidence
         id: coverage_prepare
@@ -131,6 +131,16 @@ jobs:
       - name: Build project
         run: npm run build
 
+      - name: Validate shipped skills and evaluation sets offline
+        run: |
+          node dist/bin.js --only-dir ./skills --check
+          npm run skills:check
+
+      - name: Check documentation and local links
+        run: |
+          npm run docs -- --treatWarningsAsErrors
+          npm run verify:links
+
       - name: Check for build artifacts
         run: |
           if [ ! -d "dist" ]; then
@@ -145,7 +155,7 @@ jobs:
     needs: test
     strategy:
       matrix:
-        node: [22, 24]
+        node: [22, 24, 26]
       fail-fast: false
     steps:
       - uses: actions/checkout@v6
@@ -157,14 +167,5 @@ jobs:
         run: npm install -g npm@11
       - name: Install build dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Build and pack runtime
-        run: |
-          npm run build
-          mkdir -p .tmp/package-artifact
-          npm pack --ignore-scripts --pack-destination .tmp/package-artifact
-      - name: Install and verify outside the checkout through fixture-only MCP stdio
-        run: |
-          smoke_prefix="$(mktemp -d)"
-          trap 'rm -rf "$smoke_prefix"' EXIT
-          npm install --prefix "$smoke_prefix" --omit=dev --ignore-scripts --no-audit --no-fund "$PWD"/.tmp/package-artifact/*.tgz
-          node scripts/smoke-package.mjs "$smoke_prefix/node_modules/local-skills-mcp"
+      - name: Verify the installed npm executable and library outside the checkout
+        run: npm run verify:package

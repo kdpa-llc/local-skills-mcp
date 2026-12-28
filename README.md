@@ -2,7 +2,7 @@
 
 # 🎯 Local Skills MCP
 
-**Enable any LLM or AI agent to utilize expert skills from your local filesystem via MCP**
+**Find local skills, load instructions on demand, and browse their reference files from any MCP client.**
 
 [![npm version][npm-version-badge]][npm-package]
 [![npm downloads][npm-downloads-badge]][npm-package]
@@ -45,204 +45,227 @@
 
 ## What is Local Skills MCP?
 
-A **universal** Model Context Protocol (MCP) server that enables **any LLM or AI agent** to access expert skills from your local filesystem. Write skills once, use them across Claude Code, Claude Desktop, Cline, Continue.dev, custom agents, or any MCP-compatible client.
-
-Transform AI capabilities with structured, expert-level instructions for specialized tasks. Context-efficient lazy loading—only skill names/descriptions load initially (~50 tokens/skill), full content on-demand.
-
-### 🆚 Why Use Local Skills MCP?
-
-| Feature           | Local Skills MCP                | Built-in Claude Skills   |
-| ----------------- | ------------------------------- | ------------------------ |
-| **Portability**   | Any MCP client                  | Claude Code only         |
-| **Storage**       | Multiple directories aggregated | `~/.claude/skills/` only |
-| **Invocation**    | Explicit via MCP tool           | Auto-invoked by Claude   |
-| **Context Usage** | Lazy loading (names only)       | All skills in context    |
+Local Skills MCP is a [Model Context Protocol][mcp-protocol] server for folders of
+`SKILL.md` files. Keep shared instructions in one place and use them from
+multiple agents. A project can override a shared skill by using the same folder
+name. The server communicates over standard input and output.
 
 ## ✨ Features
 
-- **🌐 Universal** - Works with any MCP client (Claude Code/Desktop, Cline, Continue.dev, custom agents)
-- **🔄 Portable** - Write once, use across multiple AI systems and LLMs (Claude, GPT, Gemini, Ollama, etc.)
-- **⚡ Context Efficient** - Lazy loading (~50 tokens/skill for names/descriptions, full content loads on-demand)
-- **🔥 Hot Reload** - Changes apply instantly without restart (new skills, edits, deletions)
-- **🎯 Multi-Source** - Auto-aggregates from built-in skills, `~/.claude/skills`, `./.claude/skills`, `./skills`, custom paths
-- **📦 Zero Config** - Works out-of-the-box with standard locations
-- **✨ Focused API** - Five tools: `search_skills` to discover skills on demand, `get_skill` to load one, `get_skill_file` to read sibling files, `validate_skill` to check a SKILL.md, and `evaluate_skill` to measure how reliably it triggers
+- Search directory names, titles and complete descriptions, including Unicode keywords.
+- Browse results in pages. A large catalog is shortened to fit the tool list, and `--compact` leaves it out.
+- Inspect skills from your terminal and read large UTF-8 references in pages.
+- Use `--prompts` for a prompt menu or `--resources` to attach Markdown and reference files.
+- Combine personal, team and project skills. Follow symlinked skills and optionally scan groups.
+- Check the active catalog offline, including validation errors and which copies won an override.
 
 ## 🚀 Quick Start
 
-### 1. Install
+### 1. Install and check
 
-**Requirements:** Node.js 22+
-
-Choose one installation method:
+Use Node.js 22 or newer. This checks only the bundled skills in a shell with no custom skills variables.
 
 ```bash
-# From npm (recommended)
 npm install -g local-skills-mcp
+local-skills-mcp --version
+local-skills-mcp --no-default-dirs --check
+```
 
-# Or clone and build locally
+For a source checkout, use the same npm major as CI and build explicitly.
+
+```bash
 git clone https://github.com/kdpa-llc/local-skills-mcp.git
 cd local-skills-mcp
-npx --yes npm@11 ci  # Use the same npm major as CI
-npm run build  # Creates dist/index.js for the local MCP client configuration below
+npx --yes npm@11 ci
+npm run build
+node dist/bin.js --only-dir ./skills --check
 ```
 
-For source builds, use a current Node.js 22 or 24 release. The build step is required: the `prepare` script only installs Git hooks.
+### 2. Connect an MCP client
 
-### 2. Configure MCP Client
-
-Add to your MCP client configuration:
-
-**For Claude Code/Desktop** (`~/.config/claude-code/mcp.json` or `~/Library/Application Support/Claude/claude_desktop_config.json`):
+For clients that accept `mcpServers` JSON, add this entry. The example keeps
+tool descriptions short and disables the optional external evaluator.
 
 ```json
 {
   "mcpServers": {
     "local-skills": {
-      "command": "local-skills-mcp"
+      "command": "local-skills-mcp",
+      "args": ["--compact", "--no-eval"]
     }
   }
 }
 ```
 
-**For Cline:** VS Code Settings → "Cline: MCP Settings" (same JSON structure)
+For a source build, set `command` to `node` and put the absolute path to
+`dist/bin.js` first in `args`. Use an absolute `--dir` if your client starts
+the server outside your project. See the [setup walkthrough](QUICK_START.md).
 
-**For other MCP clients:** Use the same command/args structure
+### 3. Try a skill
 
-**If cloned locally** (not installed globally), use:
-
-```json
-{
-  "mcpServers": {
-    "local-skills": {
-      "command": "node",
-      "args": ["/absolute/path/to/local-skills-mcp/dist/index.js"]
-    }
-  }
-}
-```
-
-**Skill Discovery:**
-
-The server auto-aggregates skills from multiple directories (priority: low to high):
-
-1. Package built-in skills (self-documenting guides)
-2. `~/.claude/skills/` - Global skills
-3. `./.claude/skills/` - Project-specific (hidden)
-4. `./skills` - Project-specific (visible)
-5. `$SKILLS_DIR` - Custom path (if env var set)
-
-Later directories override earlier ones, letting you customize built-in skills.
-
-### 3. Create & Use Skills
-
-**Create Skills (Option 1: Ask AI - Recommended)**
-
-Simply ask your AI to create skills:
-
-```
-"Create a Python expert skill for clean, idiomatic code"
-"Make a PR review skill focusing on security and best practices"
-```
-
-The AI uses the built-in `skill-creator` skill to generate well-structured skills with proper YAML frontmatter and trigger keywords.
-
-**Create Skills (Option 2: Manual)**
-
-Create `~/.claude/skills/my-skill/SKILL.md`:
-
-```markdown
----
-name: my-skill
-description: What this skill does and when to use it
----
-
-You are an expert at [domain]. Your task is to [specific task].
-
-Guidelines:
-
-1. Be specific and actionable
-2. Provide examples
-3. Include best practices
-```
-
-**Use Skills**
-
-Request any skill: `"Use the my-skill skill"`
-
-Skills are auto-discovered and load on-demand. **All changes apply instantly** with hot reload—no restart needed!
+Ask your agent to search for `skill-creator` and load it. The bundled skills
+also include `local-skills-mcp-usage` for setup and `local-skills-mcp-guide`
+for repository internals.
 
 ## 📝 SKILL.md Format
 
-Every skill is a `SKILL.md` file with YAML frontmatter:
+Create `./skills/commit-helper/SKILL.md` in your project.
 
 ```markdown
 ---
-name: skill-name
-description: Brief description of what this skill does and when to use it
+name: commit-helper
+description: Drafts a commit message from staged changes. Use when writing a Git commit.
 ---
 
-Your skill instructions in Markdown format...
+Read the staged diff. Summarize the user-visible change in one line.
+Mention any migration steps in the body.
 ```
 
-**Required Fields:**
+The **directory name** is the exact key for all skill tools. The YAML `name`
+is a display title and can differ from that key. Both `name` and `description`
+must be non-empty strings. Quote values containing a colon followed by a space.
 
-- `name` - Skill identifier (lowercase, hyphens, max 64 chars)
-- `description` - Critical for skill selection (max 200 chars)
+The authoring checks expect a lowercase name with digits and single hyphens
+(up to 64 characters) and a description of up to 1024 characters. The other
+[Agent Skills fields](https://agentskills.io/specification) are optional. Any
+other key gives a warning, because some clients ignore or reject it. Loading
+accepts free-form display titles and all keys. Headers can use LF or CRLF and
+an optional UTF-8 BOM. The header limit is 64 KiB.
 
-**Writing Effective Descriptions:**
-
-Use pattern: `[What it does]. Use when [trigger conditions/keywords].`
-
-✅ **Good Examples:**
-
-- "Generates clear commit messages from git diffs. Use when writing commit messages or reviewing staged changes."
-- "Analyzes Excel spreadsheets and creates pivot tables. Use when working with .xlsx files or tabular data."
-
-❌ **Poor Example:**
-
-- "Helps with Excel files"
-
-Specific trigger keywords help the AI make better decisions when selecting skills.
+```bash
+local-skills-mcp --only-dir ./skills --check
+```
 
 ## 🎯 Usage
 
-**How It Works:**
+### Browse from the terminal
 
-1. AI sees all available skill names/descriptions (auto-updated, ~50 tokens each)
-2. When you request a skill, AI invokes the `get_skill` tool
-3. Full skill content loads on-demand with detailed instructions
+Use these offline commands to see which skills are available, find one and
+inspect its instructions. Each command prints its result and exits.
 
-**Built-in Skills:**
+```bash
+local-skills-mcp --only-dir ./skills --list --limit 10
+local-skills-mcp --only-dir ./skills --search "commit message" --json
+local-skills-mcp --only-dir ./skills --show commit-helper
+```
 
-Three self-documenting skills are included:
+Search matches any term by default and lists the best match first. It skips
+words such as "how" and "the" and matches common English endings, so
+"dashboards" finds a dashboard skill. Add `--match all` to require every term
+across the name, title and description. Use `--match phrase` to find the
+complete phrase within one field. The MCP tool accepts the same `match` values.
 
-- `local-skills-mcp-usage` - Quick usage guide
-- `local-skills-mcp-guide` - Comprehensive documentation
-- `skill-creator` - Skill authoring best practices
+`--list` and `--search` accept `--limit` and `--offset`. Pass `--json` to see
+each match's source directory. `--show` prints just the instructions, or the
+whole skill including its path and source with `--json`. Only run `--show`
+where you want the prompt contents to appear. A misspelled key can return up
+to three suggestions. The server always requires the exact key to load a skill.
 
-**Skill Directories:**
+### Browse reference files
 
-Auto-aggregates from multiple locations (later ones override earlier):
+Use `--files` to see the contents of one folder. Add `--path` to list a
+subdirectory or read a file relative to the skill.
 
-1. Package built-in skills
-2. `~/.claude/skills/` - Global skills
-3. `./.claude/skills/` - Project-specific (hidden)
-4. `./skills` - Project-specific (visible)
-5. `$SKILLS_DIR` - Custom path (optional)
+```bash
+local-skills-mcp --only-dir ./skills --files commit-helper
+local-skills-mcp --only-dir ./skills --show commit-helper --path SKILL.md
+```
 
-**Custom Directory & CLI Options:**
+File reads preserve the original text and line endings, dropping a leading
+UTF-8 BOM. A whole file must fit in 256 KiB. For larger files, start with
+`--max-bytes 16384`. Follow the `--offset` and `--file-version` hint on stderr
+to read the next page. With `--json`, use `next_offset` and `version` instead.
+See [file reads and pagination](docs/API.md#get_skill_file).
 
-Configure explicit roots, recursive scanning, and compact lazy discovery via CLI flags or environment variables:
+### MCP tools
 
-| CLI Flag                    | Environment Variable                               | Purpose                                                                                                                            |
-| --------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `--dir <path>` (repeatable) | `SKILLS_DIRS` (`:` on macOS/Linux, `;` on Windows) | Explicit ordered skill roots (low to high priority)                                                                                |
-| `--no-default-dirs`         | `LOCAL_SKILLS_NO_DEFAULTS=1`                       | Do not auto-add `~/.claude/skills`, `./.claude/skills`, or `./skills`                                                              |
-| `--no-builtins`             | `LOCAL_SKILLS_NO_BUILTINS=1`                       | Omit package built-in skills                                                                                                       |
-| `--project-dirs`            | `LOCAL_SKILLS_PROJECT_DIRS=1`                      | Append cwd project roots (`.claude/skills`, `.codex/skills`, `.agents/skills`, `skills`), skipped when `cwd` is the home directory |
-| `--recursive`               | `LOCAL_SKILLS_RECURSIVE=1`                         | Enable bounded recursive scan (depth 8) for grouped skill folders                                                                  |
-| `--compact`                 | `LOCAL_SKILLS_COMPACT=1`                           | Keep `get_skill`'s tool description short; pair with `search_skills`                                                               |
+| Tool               | When to call it                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| `search_skills`    | Find a skill by `query` or omit it to browse alphabetically.                                |
+| `get_skill`        | Load the current prompt by its exact `skill_name`.                                          |
+| `list_skill_files` | List one folder without reading file contents. Pass `relative_path` to open a subdirectory. |
+| `get_skill_file`   | Read a UTF-8 reference. Set `max_bytes` to page through large files.                        |
+| `validate_skill`   | Check a single file, even if its YAML is malformed.                                         |
+| `evaluate_skill`   | Run the optional external evaluation loop from a configured source checkout.                |
+
+Both lists accept `limit` (default 50, maximum 200) and zero-based `offset`.
+Repeat the same call with the returned `next_offset` until that field is absent.
+Text clients get a continuation hint. Results reflect the current files on each
+request.
+
+For a reference larger than 256 KiB, set `max_bytes` on `get_skill_file`.
+Pass each returned `next_offset` as `offset` along with `version` to detect
+edits. [See the file API](docs/API.md#get_skill_file).
+
+### Choose a prompt by hand
+
+For clients with a prompt menu, add `--prompts` to the server arguments and
+reconnect. Choose a skill by its directory name and optionally supply a
+`task`. The server returns the current instructions and task in a user
+message. This mode works alongside `--compact` and `--no-eval`. See the
+[prompt API](docs/API.md#mcp-prompts).
+
+### Keep a skill for direct requests
+
+Add `disable-model-invocation: true` to the YAML header of a skill that an agent
+should not start by itself, such as a deployment. Agents no longer see it in the
+skill list, search results or resource menu. Ask for it by name, or choose it
+from the prompt menu. `--list` still shows it. See
+[how each tool treats it](docs/API.md#skills-only-a-person-may-start).
+
+### Attach a document
+
+Use `--resources` for clients with a resource picker. Select a skill to open
+its Markdown, including YAML frontmatter. Clients that support template
+completion can suggest skill names as you type. `list_skill_files` also returns
+links to visible supporting files up to 256 KiB. The server uses the current
+winning copy when the client opens a link. See [MCP resources](docs/API.md#mcp-resources).
+
+### Refresh client menus
+
+For clients that cache their menus, add `--watch` to receive MCP list change
+notifications. The server checks for visible changes every five seconds.
+`--compact` makes the tool list static. In that mode, watching runs only if
+the prompt or resource picker is enabled. Watching is off by default.
+
+### Directories and overrides
+
+To use a fixed set of roots, pass `--only-dir` once per folder. This excludes
+the built-ins, automatic locations, `SKILLS_DIRS`, `SKILLS_DIR` and inherited
+project roots. Use it separately from `--dir` and `--project-dirs`.
+
+When two skills have the same directory name, the last discovered copy wins.
+The server considers roots in this order, from lowest to highest priority.
+
+1. Skills bundled with the package
+2. Existing `~/.claude/skills`, `./.claude/skills` and `./skills`
+3. `SKILLS_DIRS` entries, then repeated `--dir` arguments in order
+4. The legacy `SKILLS_DIR` path
+5. With `--project-dirs`, the project's `.claude/skills`, `.codex/skills`, `.agents/skills` and `skills`, unless the working directory is home
+
+`--check` shows the effective files and any copies they override. Add `--json`
+for a machine-readable report. The check exits with status 1 for invalid active
+skills, discovery errors or an empty catalog. Warnings are advisory.
+
+| CLI flag                  | Environment variable          | Effect                                                                                                |
+| ------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `--only-dir <path>`       |                               | Use only the specified roots. Repeat to layer folders.                                                |
+| `--dir <path>`            | `SKILLS_DIRS`                 | Add roots. Repeat the flag or separate environment entries with `:` on macOS/Linux or `;` on Windows. |
+| `--no-default-dirs`       | `LOCAL_SKILLS_NO_DEFAULTS=1`  | Skip the standard home and working-directory locations.                                               |
+| `--no-builtins`           | `LOCAL_SKILLS_NO_BUILTINS=1`  | Omit package skills.                                                                                  |
+| `--project-dirs`          | `LOCAL_SKILLS_PROJECT_DIRS=1` | Give the four project roots highest priority.                                                         |
+| `--recursive`             | `LOCAL_SKILLS_RECURSIVE=1`    | Traverse groups up to eight levels deep. Stop at each skill.                                          |
+| `--max-depth <n>`         |                               | Enable recursion with a chosen depth. Zero scans direct children only.                                |
+| `--include-hidden <name>` |                               | Enable recursion and allow one hidden folder name, e.g. `.system`. Repeat as needed.                  |
+| `--resources`             | `LOCAL_SKILLS_RESOURCES=1`    | Offer raw skill documents and links to supporting files.                                              |
+| `--watch`                 | `LOCAL_SKILLS_WATCH=1`        | Notify clients about tool, prompt or resource menu changes.                                           |
+| `--watch-interval <ms>`   |                               | Enable watching and set the delay between scans (minimum 250 ms).                                     |
+| `--prompts`               | `LOCAL_SKILLS_PROMPTS=1`      | Offer skills through the MCP prompt menu.                                                             |
+| `--compact`               | `LOCAL_SKILLS_COMPACT=1`      | Let the client request the catalog through `search_skills`.                                           |
+| `--menu-chars <n>`        |                               | Set the size limit for the skill list in the tool description (default 16000, minimum 1000).          |
+| `--no-eval`               | `LOCAL_SKILLS_NO_EVAL=1`      | Hide the evaluator and reject direct calls to it.                                                     |
+
+### Example for a team
 
 ```json
 {
@@ -251,83 +274,43 @@ Configure explicit roots, recursive scanning, and compact lazy discovery via CLI
       "command": "local-skills-mcp",
       "args": [
         "--no-default-dirs",
+        "--dir",
+        "/path/to/team-skills",
         "--project-dirs",
         "--recursive",
         "--compact",
-        "--dir",
-        "/path/to/shared-skills",
-        "--dir",
-        "/path/to/team-skills"
+        "--no-eval"
       ]
     }
   }
 }
 ```
 
-Symlinked skill directories (such as dotfiles managed with GNU Stow) are discovered automatically with cycle detection and broken-symlink protection. Use `get_skill_file` to read UTF-8 reference files or templates from inside a discovered skill directory without exposing paths outside the skill folder.
-
-**Example Skill:**
-
-```markdown
----
-name: code-reviewer
-description: Reviews code for best practices, bugs, and security. Use when reviewing PRs or analyzing code quality.
----
-
-You are a code reviewer with expertise in software engineering best practices.
-
-Analyze the code for:
-
-1. Correctness and bugs
-2. Best practices and maintainability
-3. Performance and security issues
-
-Provide specific, actionable feedback with examples.
-```
+Only configure trusted roots and symlink targets. A linked skill can live
+outside its configured root. With file-level links, the real directory containing
+`SKILL.md` is also an allowed source for linked references. Keep unrelated
+private files outside those directories.
 
 ## ❓ FAQ
 
-<details>
-<summary><strong>Q: What MCP clients are supported?</strong></summary>
-<p>Any MCP-compatible client: Claude Code, Claude Desktop, Cline, Continue.dev, or custom agents.</p>
-</details>
+**When do edits appear?** The next `get_skill` reads the current file. Search
+and non-compact tool listings rescan the configured directories and reuse
+metadata only for unchanged files. For a new default root that did not exist
+when the server started, use `--watch`, explicitly configure the path with `--dir`,
+or restart the server.
 
-<details>
-<summary><strong>Q: Can I use existing Claude skills from ~/.claude/skills/?</strong></summary>
-<p>Yes! The server automatically aggregates skills from <code>~/.claude/skills/</code> along with other directories.</p>
-</details>
+**How do I troubleshoot the wrong skill?** Run `--check` with the same
+working directory, flags and environment as your client. Look for `Overrides`
+and confirm the directory name you passed to `get_skill`.
 
-<details>
-<summary><strong>Q: Do I need to restart after adding or editing skills?</strong></summary>
-<p>No! Hot reload is fully supported. All changes (new skills, edits, deletions) apply instantly without restarting the MCP server.</p>
-</details>
+**What works offline?** Discovery, search, reading, checks and validation use
+the local filesystem. The optional evaluator uses Python, the skill-creator
+submodule, an authenticated Claude CLI and an eval set. The npm package omits
+the submodule. Evaluation can send data to a provider. See the
+[evaluation setup](docs/API.md#evaluate_skill) before using it.
 
-<details>
-<summary><strong>Q: How do I override a built-in skill?</strong></summary>
-<p>Create a skill with the same name in a higher-priority directory. Priority order: package built-in → <code>~/.claude/skills</code> → <code>./.claude/skills</code> → <code>./skills</code> → <code>$SKILLS_DIR</code>.</p>
-</details>
-
-<details>
-<summary><strong>Q: Does this work with local LLMs (Ollama, LM Studio)?</strong></summary>
-<p>Yes! Works with any MCP-compatible client and LLM. Skills are structured prompts that work with any model.</p>
-</details>
-
-<details>
-<summary><strong>Q: Does this work offline?</strong></summary>
-<p>Yes! The MCP server runs entirely on your local filesystem (though your LLM may require internet depending on the provider).</p>
-</details>
-
-<details>
-<summary><strong>Q: How do I create effective skills?</strong></summary>
-<p>See the <a href="#-skillmd-format">SKILL.md format section</a>. Use clear descriptions with trigger keywords, specific instructions, and examples. Or ask your AI to create skills using the built-in <code>skill-creator</code> skill.</p>
-</details>
-
-<details>
-<summary><strong>Q: Where can I get help?</strong></summary>
-<p>Open an <a href="https://github.com/kdpa-llc/local-skills-mcp/issues">issue on GitHub</a> or check the built-in <code>local-skills-mcp-guide</code> skill.</p>
-</details>
-
-**More:** See [CONTRIBUTING.md][contributing], [SECURITY.md][security], [CHANGELOG.md][changelog]
+**Where can I get help?** See the [quick start](QUICK_START.md), [security
+policy][security] or [open an issue][repo-issues].
 
 ## 🤝 Contributing
 
@@ -338,7 +321,7 @@ Contributions welcome! See [CONTRIBUTING.md][contributing] for detailed guidelin
 1. Fork and clone the repository
 2. Create your feature branch (`git checkout -b feature/amazing-feature`)
 3. Make changes and add tests
-4. Commit (`git commit -m 'Add amazing feature'`)
+4. Commit (`git commit -m 'feat: add a skill discovery option'`)
 5. Push (`git push origin feature/amazing-feature`)
 6. Open a Pull Request
 
@@ -356,7 +339,7 @@ While Local Skills MCP provides reusable prompt instructions, [MCP Compression P
 
 **Use them together:**
 
-- **Local Skills MCP** - Expert skills with lazy loading (~50 tokens/skill)
+- **Local Skills MCP** - Local instructions and references loaded on demand
 - **MCP Compression Proxy** - Progressive tool discovery and description compression
 
 Context savings depend on your tool schemas, client mode, and task. Measure the complete tool definitions used by your own setup.
@@ -442,10 +425,10 @@ Made with ❤️ by KDPA
 
 <!-- Documentation Links -->
 
-[contributing]: CONTRIBUTING.md
-[security]: SECURITY.md
+[contributing]: https://github.com/kdpa-llc/local-skills-mcp/blob/main/CONTRIBUTING.md
+[security]: https://github.com/kdpa-llc/local-skills-mcp/blob/main/SECURITY.md
 [changelog]: CHANGELOG.md
-[code-of-conduct]: CODE_OF_CONDUCT.md
+[code-of-conduct]: https://github.com/kdpa-llc/local-skills-mcp/blob/main/CODE_OF_CONDUCT.md
 [license-file]: LICENSE
 
 <!-- Sponsorship Links -->

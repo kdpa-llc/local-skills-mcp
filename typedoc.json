@@ -1,7 +1,8 @@
 {
   "$schema": "https://typedoc.org/schema.json",
-  "entryPoints": ["src/index.ts", "src/skill-loader.ts", "src/types.ts"],
+  "entryPoints": ["src/index.ts"],
   "out": "docs/api",
+  "highlightLanguages": ["bash", "json", "markdown", "typescript", "yaml"],
   "plugin": [],
   "exclude": ["**/*.test.ts", "**/*.spec.ts", "**/test/**"],
   "excludePrivate": true,
@@ -11,8 +12,8 @@
   "name": "local-skills-mcp",
   "navigationLinks": {
     "GitHub": "https://github.com/kdpa-llc/local-skills-mcp",
-    "API Documentation": "./API.md",
-    "Architecture": "./ARCHITECTURE.md"
+    "API Documentation": "https://github.com/kdpa-llc/local-skills-mcp/blob/main/docs/API.md",
+    "Architecture": "https://github.com/kdpa-llc/local-skills-mcp/blob/main/docs/ARCHITECTURE.md"
   },
   "includeVersion": true,
   "sort": ["source-order"],
@@ -23,7 +24,7 @@
     "Method",
     "Function",
     "Interface",
-    "Type alias"
+    "TypeAlias"
   ],
   "categorizeByGroup": true,
   "categoryOrder": ["Core Classes", "Interfaces", "Functions", "*"],
@@ -41,10 +42,5 @@
   "gitRemote": "origin",
   "sourceLinkTemplate": "https://github.com/kdpa-llc/local-skills-mcp/blob/{gitRevision}/{path}#L{line}",
   "disableSources": false,
-  "includes": "docs",
-  "media": "docs/images",
-  "excludeExternals": true,
-  "markedOptions": {
-    "mangle": false
-  }
+  "excludeExternals": true
 }

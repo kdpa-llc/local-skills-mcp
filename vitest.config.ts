@@ -7,9 +7,7 @@ export default defineConfig({
     // The e2e suite spawns the compiled server, so ensure dist/ is built and
     // current before any test runs.
     globalSetup: ["./vitest.global-setup.ts"],
-    // Only the TypeScript sources are the suite. globalSetup compiles src/ into
-    // dist/, test files included, so without this the compiled copies get
-    // collected and every test runs twice.
+    // Only source tests belong to this suite, even with an older dist/ present.
     include: ["src/**/*.{test,spec}.ts"],
     exclude: ["**/node_modules/**", "dist/**"],
     testTimeout: 60000, // 60 seconds for e2e tests on slower CI environments

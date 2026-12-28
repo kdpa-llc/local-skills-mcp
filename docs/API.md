@@ -1,723 +1,566 @@
-# API Reference
+# API reference
 
-This document provides detailed API documentation for the local-skills-mcp package, including all public classes, interfaces, and functions.
+Local Skills MCP exposes tools over stdio and an ESM library with TypeScript
+declarations. The [quick start](../QUICK_START.md) includes a working skill,
+client configuration and five example tool calls.
 
-## Table of Contents
+## MCP tools
 
-- [Core Classes](#core-classes)
-  - [LocalSkillsServer](#localskillsserver)
-  - [SkillLoader](#skillloader)
-- [Interfaces](#interfaces)
-  - [Skill](#skill)
-  - [SkillMetadata](#skillmetadata)
-- [Utility Functions](#utility-functions)
-  - [getAllSkillsDirectories](#getallskillsdirectories)
-- [MCP Protocol Integration](#mcp-protocol-integration)
-  - [get_skill](#get_skill)
-  - [validate_skill](#validate_skill)
-  - [evaluate_skill](#evaluate_skill)
-- [Error Handling](#error-handling)
-- [Best Practices](#best-practices)
-- [TypeScript Usage](#typescript-usage)
-- [Version Information](#version-information)
+The server accepts `tools/list` and `tools/call`. Every call that takes
+`skill_name` expects a single directory name returned by discovery. Use that
+name even when the YAML title is different. All tools can be called before
+`tools/list`.
 
----
+`search_skills`, `list_skill_files`, `get_skill_file` and `validate_skill` advertise an
+`outputSchema` and return both text and `structuredContent`. Local operations
+carry the MCP annotations `readOnlyHint: true` and `openWorldHint: false`.
+The optional evaluator advertises external access.
 
-## Core Classes
+A tool failure returns `isError: true` with a readable `Error: …` text block.
+An empty search and a successful validation that finds authoring errors are
+normal results. In the latter case, inspect `valid` in the JSON result.
 
-### LocalSkillsServer
+### search_skills
 
-The main MCP server class that handles client connections and manages the skill system.
-
-#### Constructor
-
-```typescript
-constructor(skillsDirs?: string[]);
-```
-
-Creates a new LocalSkillsServer instance with the following behavior:
-
-- Initializes the MCP server with name and version from package.json
-- Creates a SkillLoader for `skillsDirs`, defaulting to the directories
-  returned by [getAllSkillsDirectories()](#getallskillsdirectories)
-- Sets up request handlers for listing and calling tools
-- Configures error handling and graceful shutdown
-
-**Parameters:**
-
-- **skillsDirs** _(optional)_: Directories to serve skills from. Pass an
-  explicit list to serve a fixed set instead of the default locations — useful
-  for embedding the server, and for tests that must not depend on whatever the
-  host machine has in `~/.claude/skills`.
-
-**Example:**
-
-```typescript
-import { LocalSkillsServer } from "local-skills-mcp";
-
-const server = new LocalSkillsServer();
-await server.run();
-```
-
-```typescript
-// Serve only these directories
-const scoped = new LocalSkillsServer(["/srv/team-skills"]);
-await scoped.run();
-```
-
-#### Methods
-
-##### run()
-
-```typescript
-async run(): Promise<void>
-```
-
-Starts the MCP server and connects it to stdio transport for communication.
-
-**Behavior:**
-
-- Creates a stdio transport for MCP communication
-- Connects the server to the transport
-- Logs server startup information to stderr
-- Logs all skill directories being monitored
-
-**Example:**
-
-```typescript
-const server = new LocalSkillsServer();
-await server.run();
-// Server is now running and listening on stdio
-```
-
-**Output:**
-
-```
-Local Skills MCP Server v0.1.0 running on stdio
-Aggregating skills from 3 directories:
-  - /home/user/.claude/skills
-  - /home/user/project/.claude/skills
-  - /home/user/project/skills
-```
-
----
-
-### SkillLoader
-
-Manages skill discovery, loading, and caching across multiple directories.
-
-#### Constructor
-
-```typescript
-constructor(skillsPaths: string[])
-```
-
-Creates a new SkillLoader instance that monitors the specified directories.
-
-**Parameters:**
-
-- `skillsPaths` (string[]): Array of directory paths to search for skills
-
-**Example:**
-
-```typescript
-import { SkillLoader } from "local-skills-mcp";
-
-const loader = new SkillLoader([
-  "/home/user/.claude/skills",
-  "/home/user/project/skills",
-]);
-```
-
-#### Methods
-
-##### discoverSkills()
-
-```typescript
-async discoverSkills(): Promise<string[]>
-```
-
-Scans all configured directories and returns a list of available skill names.
-
-**Returns:**
-
-- Promise<string[]>: Sorted array of skill names
-
-**Behavior:**
-
-- Clears and rebuilds the internal skill registry
-- Scans each directory for subdirectories containing `SKILL.md`
-- Later directories override earlier ones for duplicate skill names
-- Continues scanning even if some directories are inaccessible
-- Returns alphabetically sorted skill names
-
-**Example:**
-
-```typescript
-const skillNames = await loader.discoverSkills();
-console.log(skillNames);
-// Output: ['code-reviewer', 'test-generator', 'refactoring-expert']
-```
-
-##### loadSkill()
-
-```typescript
-async loadSkill(skillName: string): Promise<Skill>
-```
-
-Loads a specific skill by name, including its full content and metadata.
-
-**Parameters:**
-
-- `skillName` (string): The name of the skill to load
-
-**Returns:**
-
-- Promise<Skill>: Complete skill object with metadata and content
-
-**Throws:**
-
-- Error if skill is not found in the registry
-- Error if SKILL.md file cannot be read or parsed
-
-**Behavior:**
-
-- Checks cache first for previously loaded skills
-- Loads and parses the SKILL.md file
-- Validates YAML frontmatter
-- Caches the skill for subsequent calls
-- Returns complete skill object
-
-**Example:**
-
-```typescript
-const skill = await loader.loadSkill("code-reviewer");
-console.log(skill.name); // 'Code Reviewer'
-console.log(skill.description); // 'Expert code review assistant'
-console.log(skill.content); // Full skill prompt content
-console.log(skill.source); // '/home/user/.claude/skills'
-```
-
-##### getSkillMetadata()
-
-```typescript
-async getSkillMetadata(skillName: string): Promise<SkillMetadata & { source: string }>
-```
-
-Retrieves skill metadata without loading the full content (lightweight operation).
-
-**Parameters:**
-
-- `skillName` (string): The name of the skill
-
-**Returns:**
-
-- Promise<SkillMetadata & { source: string }>: Metadata with source directory
-
-**Throws:**
-
-- Error if skill is not found
-- Error if SKILL.md cannot be parsed
-
-**Example:**
-
-```typescript
-const metadata = await loader.getSkillMetadata("code-reviewer");
-console.log(metadata.name); // 'Code Reviewer'
-console.log(metadata.description); // 'Expert code review assistant'
-console.log(metadata.source); // '/home/user/.claude/skills'
-// Note: metadata.content is NOT included (saves memory)
-```
-
-##### getSkillsPaths()
-
-```typescript
-getSkillsPaths(): string[]
-```
-
-Returns the array of directories being monitored for skills.
-
-**Returns:**
-
-- string[]: Array of skill directory paths
-
-**Example:**
-
-```typescript
-const paths = loader.getSkillsPaths();
-console.log(paths);
-// Output: ['/home/user/.claude/skills', '/home/user/project/skills']
-```
-
----
-
-## Interfaces
-
-### Skill
-
-Complete skill definition including metadata and content.
-
-```typescript
-interface Skill {
-  name: string; // Directory name — the key get_skill accepts
-  title: string; // Display name from YAML frontmatter
-  description: string; // Description from YAML frontmatter
-  content: string; // Full markdown content after frontmatter
-  path: string; // Absolute path to skill directory
-  source: string; // Source directory (which skills path)
-}
-```
-
-**Properties:**
-
-- **name**: The skill's directory name. This is the identity: skills are
-  discovered and registered by directory name, so this is the value that can be
-  passed back to `get_skill` to fetch the same skill again.
-- **title**: The display name from SKILL.md frontmatter. Free-form, and not
-  required to match the directory name — so it is not a lookup key.
-- **description**: A brief description of the skill's purpose
-- **content**: The complete skill prompt/instructions (markdown after frontmatter)
-- **path**: Absolute filesystem path to the skill's directory
-- **source**: The parent skills directory this skill was loaded from
-
-**Example:**
-
-```typescript
-const skill: Skill = {
-  name: "code-reviewer",
-  title: "Code Reviewer",
-  description: "Expert code review assistant",
-  content: "# Instructions\n\nYou are an expert code reviewer...",
-  path: "/home/user/.claude/skills/code-reviewer",
-  source: "/home/user/.claude/skills",
-};
-```
-
----
-
-### SkillMetadata
-
-Metadata extracted from SKILL.md YAML frontmatter.
-
-```typescript
-interface SkillMetadata {
-  name: string; // Skill display name
-  description: string; // Brief description
-}
-```
-
-**Properties:**
-
-- **name**: Required. The skill's display name
-- **description**: Required. A brief description of what the skill does
-
-**YAML Example:**
-
-```yaml
----
-name: Code Reviewer
-description: Expert code review assistant with focus on best practices
----
-```
-
-**TypeScript Example:**
-
-```typescript
-const metadata: SkillMetadata = {
-  name: "Code Reviewer",
-  description: "Expert code review assistant with focus on best practices",
-};
-```
-
----
-
-## Utility Functions
-
-### getAllSkillsDirectories()
-
-```typescript
-export function getAllSkillsDirectories(): string[];
-```
-
-Determines all directories to scan for skills based on standard locations and environment variables.
-
-**Returns:**
-
-- string[]: Array of directory paths in priority order
-
-**Behavior:**
-
-- Checks for `~/.claude/skills` (user-level Claude skills)
-- Checks for `{cwd}/.claude/skills` (project-level Claude skills)
-- Checks for `{cwd}/skills` (default project skills)
-- Includes `SKILLS_DIR` environment variable if set (highest priority for duplicates)
-- Only includes directories that exist
-- Returns at least one path (default: `{cwd}/skills`)
-
-**Priority Order for Duplicate Skills:**
-
-1. `SKILLS_DIR` environment variable (highest priority)
-2. `{cwd}/skills`
-3. `{cwd}/.claude/skills`
-4. `~/.claude/skills`
-
-**Example:**
-
-```typescript
-import { getAllSkillsDirectories } from "local-skills-mcp";
-
-const dirs = getAllSkillsDirectories();
-console.log(dirs);
-// Output: [
-//   '/home/user/.claude/skills',
-//   '/home/user/project/.claude/skills',
-//   '/home/user/project/skills'
-// ]
-```
-
-**Environment Variable Example:**
-
-```bash
-# Override with custom directory
-SKILLS_DIR=/custom/skills/path node dist/index.js
-```
-
-```typescript
-// With SKILLS_DIR set, it will be added to the list
-const dirs = getAllSkillsDirectories();
-// Output: [
-//   '/home/user/.claude/skills',
-//   '/home/user/project/.claude/skills',
-//   '/home/user/project/skills',
-//   '/custom/skills/path'  // Added from env var
-// ]
-```
-
----
-
-## MCP Protocol Integration
-
-### MCP Tools
-
-The server exposes the following MCP tools:
-
-#### get_skill
-
-Retrieves a skill's content and metadata.
-
-**Input Schema:**
-
-```typescript
-{
-  skill_name: string; // Required: name of the skill to retrieve
-}
-```
-
-`skill_name` is a single directory name, not a path. Values containing `/`,
-`\`, or a null byte — and the relative references `.` and `..` — are rejected,
-and a resolved skill directory must stay inside one of the configured skills
-directories. This keeps tool calls from reaching `SKILL.md` files outside the
-directories the server was told to serve.
-
-**Response Format:**
-
-```typescript
-{
-  content: [
-    {
-      type: "text",
-      text: string, // Formatted skill output with metadata and content
-    },
-  ];
-}
-```
-
-**Response Structure:**
-
-```markdown
-# Skill: {name}
-
-**Title:** {title}
-**Description:** {description}
-**Source:** {source}
-
----
-
-{content}
-```
-
-`{name}` is the skill's directory name, so it can be passed straight back to
-`get_skill`. The `**Title:**` line appears only when the frontmatter name
-differs from the directory name.
-
-**Example Request:**
+All arguments are optional. Omit `query` or send a blank string to browse
+alphabetically.
 
 ```json
 {
   "method": "tools/call",
   "params": {
-    "name": "get_skill",
-    "arguments": {
-      "skill_name": "code-reviewer"
-    }
+    "name": "search_skills",
+    "arguments": { "query": "release", "limit": 1, "offset": 0 }
   }
 }
 ```
 
-**Example Response:**
+An exact directory name ranks first. The search also considers parts of the
+name, the YAML title, and all of the description. It recognizes Unicode words,
+normalizes composed and decomposed text, folds repeated whitespace and ignores
+case. When names differ only by spacing or case, a copied key ranks first.
+A match on any
+search term can produce a result. Ties use alphabetical order. Prompt bodies
+and reference files are outside the search.
 
-```markdown
-# Skill: code-reviewer
+A whole word counts most, then the same word with another common English
+ending, such as "tests" for "testing", and then part of a longer word. A term
+that few skills mention counts more than a term most of them share. A skill
+that matches more of the query usually ranks above one that matches a single
+term, unless that term is much rarer. Function words such as "how", "a" and "the" are skipped unless the query has
+no other words. A one or two letter term such as "PR" has to be a word of its
+own. These rules cover English endings and function words. Other languages
+match as written.
 
-**Title:** Code Reviewer
-**Description:** Expert code review assistant
-**Source:** /home/user/.claude/skills
+To narrow results, set `match` and keep it the same on subsequent pages.
 
----
+| `match`  | Meaning                                                                                |
+| -------- | -------------------------------------------------------------------------------------- |
+| `any`    | Default. Include a hit on the query or any of its terms.                               |
+| `all`    | Require every term except function words. Different fields can supply different terms. |
+| `phrase` | Require the complete query as a literal substring of one field. Punctuation counts.    |
 
-# Instructions
+For example, `{"query":"release notes","match":"all"}` can find a folder
+named `release` with `notes` in its description. Use `"match":"phrase"`
+to require the words together. Both options require a nonblank query.
+In the terminal, use `--search "release notes" --match all`.
 
-You are an expert code reviewer...
-```
-
----
-
-#### validate_skill
-
-Validates a skill's `SKILL.md` against the frontmatter rules and returns
-structured errors and warnings.
-
-**Input Schema:**
-
-```typescript
-{
-  skill_name: string; // Required: the skill directory name to validate
-}
-```
-
-**Response Format:**
-
-The response text is a JSON document:
+The response includes a text list and `structuredContent`. An example page
+from a two-match catalog follows.
 
 ```json
 {
-  "valid": false,
-  "errors": [
-    "Skill name must be kebab-case (lowercase letters, numbers, hyphens)"
+  "skills": [
+    {
+      "name": "release-notes",
+      "description": "Turns changes into release notes. Use when preparing a release."
+    }
   ],
+  "total": 2,
+  "offset": 0,
+  "next_offset": 1
+}
+```
+
+Descriptions in results are single-line excerpts up to 240 characters. Entries
+with unreadable or invalid metadata can still match by directory name. They
+have an empty description and can be inspected with `validate_skill`.
+
+### Pagination
+
+`search_skills` and `list_skill_files` share these paging options.
+
+| Field         | Meaning                                                         |
+| ------------- | --------------------------------------------------------------- |
+| `limit`       | Positive integer. Defaults to 50 and is capped at 200 per call. |
+| `offset`      | Number of results to skip. Starts at 0.                         |
+| `total`       | Number of matches before taking a page.                         |
+| `next_offset` | Offset for the next page. Absent on the last page.              |
+
+Pass the returned `next_offset` as `offset` with the same query or folder.
+A text-only client can use the continuation hint. An offset past the end
+returns an empty list and the current total. Each page reflects a new scan.
+If files change while paging, restart at 0 for a fresh traversal.
+
+### Skills only a person may start
+
+Set `disable-model-invocation: true` in the YAML header of a skill that an
+agent should not choose for itself, such as a deployment. Claude Code uses the
+[same field](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill).
+
+```yaml
+---
+name: deploy
+description: Deploys the current branch to production.
+disable-model-invocation: true
+---
+```
+
+| Where                                               | What happens                                                    |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| `get_skill` list, `search_skills`, `resources/list` | The skill is left out                                           |
+| `get_skill` with the exact name                     | Loads, with a line that tells the agent to act only on request  |
+| Suggestions for a missing name                      | Offered only if the requested name is almost the same           |
+| Name completion for resources                       | Suggested, because a person types the name                      |
+| `prompts/list` and `prompts/get`                    | Available, because a person chooses the prompt                  |
+| `--list` and `--search`                             | Shown with "(only on request)". JSON has a field for it instead |
+
+A skill stays out of the lists even if the rest of its header is broken. This
+keeps an agent from picking the skill by accident. It is not access
+control. An agent that knows the name can still read the files.
+
+### get_skill
+
+```json
+{ "skill_name": "release-notes" }
+```
+
+Returns a Markdown text block with the directory name, optional display title,
+description, source root, actual skill folder path, and prompt body. The title
+appears when it differs from the directory name. The server reads the file anew
+on every call.
+
+```markdown
+# Skill: release-notes
+
+**Description:** Turns changes into release notes. Use when preparing a release.
+**Source:** /project/skills
+**Path:** /project/skills/release-notes
+
+---
+
+Read template.md for the section headings.
+```
+
+Missing keys can return up to three close directory names. The server checks
+case, spaces, hyphens, underscores and simple typing mistakes. It never loads
+a suggested skill automatically. Retry with the exact directory name.
+
+In default mode, the tool description includes the current names and up to
+1024 characters of each description. If the list is longer than 16000
+characters, every description is cut to the same shorter length. If that is
+not enough, the list shows only names, and then only the names that fit with a
+count of the rest.
+
+The default suits Claude Code, which cuts a tool description at 16,384
+characters when it finds the tool through tool search. That is its usual
+setting. It cuts at 4,096 characters when tool search is off or the server is
+always loaded. Use `--menu-chars 3900` there, or `--compact`, or raise the cut
+with `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`. See
+[Scale with MCP tool search](https://code.claude.com/docs/en/mcp#scale-with-mcp-tool-search).
+
+With `--compact` the description is short and static. In that mode use
+`search_skills` for discovery. In both modes the server sends short
+instructions on connection that tell the client when to search.
+
+### list_skill_files
+
+```json
+{ "skill_name": "release-notes", "relative_path": "examples", "limit": 20 }
+```
+
+Omit `relative_path` to browse the skill root. The tool lists one directory at
+a time, skips dot-prefixed entries and unusable links, and reads file metadata
+only. Results include a text list and `structuredContent` such as the following.
+
+```json
+{
+  "files": [
+    { "type": "directory", "path": "examples/archived" },
+    { "type": "file", "path": "examples/report.md", "bytes": 412 }
+  ],
+  "total": 2,
+  "offset": 0
+}
+```
+
+All returned paths are relative to the skill root. Pass a directory path
+back to `list_skill_files` or a file path to `get_skill_file`. A listing can
+include files that are binary or too large for a text read.
+
+The terminal equivalent is `--files release-notes --path examples --limit 20`.
+Omit `--path` for the root. Add `--json` for the same list and offsets.
+
+### get_skill_file
+
+```json
+{ "skill_name": "release-notes", "relative_path": "examples/report.md" }
+```
+
+Read `content[0].text` for the file text. By default the file must fit in
+262144 bytes (256 KiB). Larger files return an error with a paging hint.
+The server rejects directories, special files, NUL bytes and invalid UTF-8.
+
+To read a page, supply `max_bytes` (4 to 262144) or `offset` (default 0).
+The server seeks to that byte position and reads up to the budget, stopping
+before a partial UTF-8 character. For example, to start with 16 KiB, send
+
+```json
+{
+  "skill_name": "release-notes",
+  "relative_path": "examples/report.md",
+  "max_bytes": 16384
+}
+```
+
+`structuredContent` holds `path`, `bytes`, `offset` and `total_bytes`. Paged
+reads also include `version` and, if more text is available, `next_offset`.
+The second text block gives the same continuation hint to text-only clients.
+Append only the first text block to reconstruct the file.
+
+Use the same request with `offset` set to `next_offset` and pass the previous
+`version` unchanged. A version mismatch means the file changed. Discard the
+partial result and restart at zero with no token. The token compares file
+identity and timestamps. It is not a hash of the file contents. Each request
+validates the bytes it reads. Offsets count original file bytes, including
+a leading UTF-8 BOM that is omitted from the returned text. An offset at EOF
+returns empty text. An offset past EOF or inside a character fails.
+
+The CLI uses the same reader. For example, with the quick-start project,
+run the following command to get the first eight bytes.
+
+```bash
+local-skills-mcp --only-dir ./skills --show release-notes --path template.md --max-bytes 8 --json
+```
+
+The JSON object adds `content` to the fields above. Pass `next_offset` as
+`--offset` and `version` as `--file-version`. Without `--json`, stdout holds only
+file text, with no added newline. Any continuation hint goes to stderr.
+`--offset` counts bytes when reading files and entries when listing them.
+
+Both file tools accept forward or backward slashes. They reject absolute paths,
+drive prefixes, NUL bytes and any `..` path segment. They resolve links and
+require the target to be inside the actual skill directory or the source
+directory of a linked `SKILL.md`. This supports dotfile managers that link
+individual files. Only configure roots and links you trust. Hiding dot-prefixed
+entries from a listing is a display convention. Explicit reads can still name
+such files.
+
+### validate_skill
+
+```json
+{ "skill_name": "release-notes" }
+```
+
+The response text is a JSON document. `structuredContent` contains the same fields.
+
+```json
+{
+  "valid": true,
+  "errors": [],
   "warnings": ["Description should include a \"Use when ...\" trigger phrase."]
 }
 ```
 
-`errors` block a skill from being considered valid; `warnings` are advisory and
-flag things that hurt skill routing, such as a short description or a missing
-"Use when" trigger phrase.
+Validation inspects the file even when the loader cannot parse it. A YAML object
+must be enclosed by `---` lines. An optional UTF-8 BOM, LF or CRLF line endings
+and a final delimiter at EOF are supported. The header, including delimiters,
+can occupy up to 64 KiB.
 
-#### evaluate_skill
+Errors cover a missing `name` or `description`, a `name` that is not kebab-case
+or is over 64 characters, a reserved tool name, and a `description` over 1024
+characters.
 
-Runs the Anthropic skill-creator eval loop against a skill to measure and
-improve how reliably its description triggers.
+Everything else is a warning and leaves `valid` as `true`. Warnings cover
 
-**Requirements:** Python, an authenticated Claude CLI, and an eval set JSON.
-Legacy `run_loop.py` layouts additionally require `ANTHROPIC_API_KEY` and the
-`anthropic` Python package.
+- a `name` that differs from the directory name
+- a `description` under 50 characters, with angle brackets, or without a phrase
+  that says when to use the skill
+- a `license`, `compatibility` or `metadata` value of the wrong type or length
+- a `disable-model-invocation` value other than `true` or `false`
+- keys outside the [Agent Skills format](https://agentskills.io/specification),
+  such as `argument-hint`, which some clients ignore or reject
+- an empty body
 
-**Input Schema:**
+Loading requires non-empty strings for `name` and `description`. It permits
+any other key and free-form titles.
 
-```typescript
-{
-  skill_name: string             // Required: the skill directory name
-  eval_set_path?: string         // Path to an eval set JSON
-  max_iterations?: number        // Max optimization iterations
-  num_workers?: number           // Evaluator parallelism (default 1)
-  runs_per_query?: number        // Repeats per query (default 1)
-  timeout_seconds?: number       // Per-query timeout (default 120)
-  holdout?: number               // Holdout fraction, 0-1 (default 0.4)
-  trigger_threshold?: number     // Pass/fail trigger rate, 0-1 (default 0.5)
-  description_override?: string  // Try a description without editing SKILL.md
-  model?: string                 // Model for the Claude CLI (default "sonnet")
-}
-```
+### evaluate_skill
 
-Optional arguments are type-checked: a string argument passed a number (or a
-numeric argument passed a string or a non-finite value) is rejected rather than
-forwarded to the eval runner.
+This optional tool starts an external evaluation. It requires a source checkout
+with the skill-creator submodule, Python, an authenticated Claude CLI and an
+evaluation set. The npm tarball does not ship the Python runner. Use
+`git submodule update --init vendor/anthropic-skills` in a source checkout to
+obtain it. A legacy runner may also require the Anthropic Python package and
+API-key authentication.
 
-When `eval_set_path` is omitted, these locations are checked in order:
+Evaluation can send prompts and skill data to a provider and incur usage
+charges. To remove the tool and reject even direct calls, start the server
+with `--no-eval` or `LOCAL_SKILLS_NO_EVAL=1`. The server checks for the runner and
+input files before starting any subprocesses. Request cancellation reaches
+both the prerequisite checks and the Python child process. Requests already
+sent to a provider cannot be recalled.
 
-```
+| Argument               | Type and default                                                       |
+| ---------------------- | ---------------------------------------------------------------------- |
+| `skill_name`           | Required directory name                                                |
+| `eval_set_path`        | Optional path. Relative paths resolve against the server package root. |
+| `max_iterations`       | Optional positive integer for the optimization loop                    |
+| `num_workers`          | Positive integer, 1                                                    |
+| `runs_per_query`       | Positive integer, 1                                                    |
+| `timeout_seconds`      | Positive integer per query, 120                                        |
+| `holdout`              | Fraction from 0 to 1, 0.4. Use 0 to disable the split.                 |
+| `trigger_threshold`    | Fraction from 0 to 1, 0.5                                              |
+| `description_override` | Optional starting description for this run                             |
+| `model`                | Model passed to the Claude CLI, `sonnet`                               |
+
+When `eval_set_path` is absent the runner checks these paths in order.
+
+```text
 <skill-dir>/eval-set.json
 <skill-dir>/eval_set.json
 <skill-dir>/evals.json
 <skill-dir>/evals/eval-set.json
 <skill-dir>/evals/eval_set.json
-<repo-root>/evals/<skill_name>.json
+<package-root>/evals/<skill_name>.json
 ```
 
----
+## MCP prompts
 
-## Error Handling
+Enable `--prompts`, `LOCAL_SKILLS_PROMPTS=1` or the server option
+`prompts: true` for a client that offers a prompt menu. By default only
+the tools capability is advertised. No prompt body is loaded during listing.
 
-### Common Errors
+- `prompts/list` returns up to 50 entries with names, short descriptions and
+  one optional string argument, `task`. Pass `nextCursor` back as `cursor`
+  until it is absent. Unreadable or malformed headers are skipped. They are
+  still discoverable with `search_skills`.
+- `prompts/get` accepts the directory name, resolves the current winning copy
+  and returns one text message with role `user`. A nonblank task is appended
+  under a `## Task` heading. The server adds no source paths or file contents
+  beyond the instructions themselves.
 
-#### Skill Not Found
+```json
+{
+  "method": "prompts/get",
+  "params": {
+    "name": "release-notes",
+    "arguments": { "task": "Summarize the changes since the last release." }
+  }
+}
+```
+
+A missing or empty prompt, an invalid cursor or an unsupported argument returns
+an MCP invalid-parameters error. Only select skills from trusted sources.
+A client may submit the returned text to its model.
+
+## MCP resources
+
+Enable `--resources`, `LOCAL_SKILLS_RESOURCES=1` or `resources: true` for
+clients that let users attach local documents. This option is independent of
+`--prompts`. The default server exposes neither picker.
+
+- `resources/list` returns up to 50 skill documents per page. Return the
+  opaque `nextCursor` as `cursor` until it is absent. A malformed document
+  can still be opened for inspection. Its listing omits the description.
+- `resources/templates/list` offers `skill://local/{skill_name}/SKILL.md`.
+  Use the URI returned by the server or encode each path segment separately.
+  A URI identifies the current winning skill, so later overrides take effect
+  without updating the link.
+- `completion/complete` accepts a `ref/resource` for that URI template and
+  the argument `skill_name`. The server matches a case-insensitive prefix,
+  returning up to 100 unescaped keys, `total` and `hasMore`. An empty prefix
+  matches all keys. The server reads directory entries and file metadata
+  without opening the documents.
+- `resources/read` returns the UTF-8 document with frontmatter, without a
+  server-generated header or absolute source paths. Markdown is served as
+  `text/markdown` and other UTF-8 files as `text/plain`.
+- `list_skill_files` retains its normal text and structured listing. Additional
+  `resource_link` blocks point to visible files no larger than 256 KiB. The
+  server checks that a file is text when it is opened. Resources reject
+  dot-prefixed supporting paths, absolute paths, traversal and encoded path
+  separators. Use `get_skill_file` in pages for larger references.
+
+For example, a client can read the template linked from the quick-start skill.
+
+```json
+{
+  "method": "resources/read",
+  "params": { "uri": "skill://local/release-notes/template.md" }
+}
+```
+
+Only enable sharing for trusted directories and symlink targets. The selected
+document can contain local paths or private instructions of its own. A client
+may send attached text to its model.
+
+## Menu change notifications
+
+`--watch` or `LOCAL_SKILLS_WATCH=1` enables polling after the MCP handshake.
+The default interval is 5000 ms. `--watch-interval 1000` enables it with a
+one-second delay between scans. Accepted intervals range from 250 through
+2147483647 ms. The server uses one scan for all enabled menus, reuses unchanged
+metadata and waits for each pass to finish before scheduling the next.
+
+- With a full tool listing, the server advertises `tools.listChanged` and sends
+  `notifications/tools/list_changed` when the embedded catalog changes.
+- With `--prompts`, it advertises `prompts.listChanged` and sends
+  `notifications/prompts/list_changed` when visible prompt pages change.
+- With `--resources`, `resources.listChanged` enables
+  `notifications/resources/list_changed` for changes to the document list.
+  Resource subscriptions and per-file update notifications are not offered.
+- A compact server without either picker has no dynamic menu and runs no timer.
+  Editing only the instructions leaves menus unchanged. Loading a skill
+  always reads the current instructions, even with watching disabled.
+
+## TypeScript API
+
+### SkillLoader
 
 ```typescript
-Error: Skill "unknown-skill" not found. Available skills: code-reviewer, test-generator
+import { SkillLoader } from "local-skills-mcp";
+import type { Skill, SkillSearchPage } from "local-skills-mcp";
+
+const loader = new SkillLoader(["/team/skills", "/project/skills"], {
+  recursive: true,
+  maxDepth: 3,
+  includeHiddenDirs: [".system"],
+});
+
+const page: SkillSearchPage = await loader.searchSkillsPage("release", 10);
+for (const item of page.results) {
+  console.log(item.name, item.description, item.source);
+}
+if (page.nextOffset !== undefined) {
+  const next = await loader.searchSkillsPage("release", 10, page.nextOffset);
+  console.log(next.results);
+}
+
+const skill: Skill = await loader.loadSkill("release-notes");
+console.log(skill.title, skill.content);
 ```
 
-**Cause:** Requested skill name doesn't exist in any monitored directory
+| Method                                                 | Result                                                                                      |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `discoverSkills(prefix?)`                              | Sorted directory keys, optionally restricted to a case-insensitive prefix                   |
+| `loadSkill(name)`                                      | `Skill` with `name`, `title`, `description`, `content`, `path` and `source`                 |
+| `getSkillMetadata(name)`                               | YAML `name`, `description` and `source`, without the body                                   |
+| `getSkillLocation(name)`                               | Discovered `path` and `source`, without parsing the file                                    |
+| `listSkillSummaries()`                                 | Sorted `SkillSummary[]` with directory name, title, full single-line description and source |
+| `listSkillDescriptions()`                              | One line per skill with up to 1024 characters of its description                            |
+| `searchSkills(query?, limit?, offset?, match?)`        | Array of `{ name, description, source }` results                                            |
+| `searchSkillsPage(query?, limit?, offset?, match?)`    | `{ results, total, offset, nextOffset? }`                                                   |
+| `listSkillFiles(name, relativePath?, limit?, offset?)` | A page of `SkillFileEntry` items                                                            |
+| `readSkillFile(name, relativePath)`                    | `{ path, content, bytes }`                                                                  |
+| `readSkillFilePage(name, relativePath, options?)`      | A `SkillFilePage` with byte counts and a version token                                      |
+| `getSkillsPaths()`                                     | Synchronous copy of configured roots                                                        |
 
-**Solution:** The error lists the skills that were discovered; use one of those
-names. The full list is also carried in the `get_skill` tool description.
+The optional `match` parameter takes a `SkillMatchMode` (`"any"`, `"all"` or
+`"phrase"`). Skills, metadata, summaries and search results have
+`disableModelInvocation: true` when only a person may start the skill. The
+methods include those skills. Pass `true` as the fifth argument of
+`searchSkillsPage` to leave them out. All methods other than `getSkillsPaths` return promises. Lookup and read failures
+throw errors. Discovery tolerates missing roots. For detailed diagnostics, use
+`checkSkills`.
 
-#### Invalid Skill Name
+The TypeScript file API uses camelCase for the same byte offsets as the MCP
+tool. This example reads pages in order and stops if an edit is detected.
 
 ```typescript
-Error: Invalid skill_name "../../etc". A skill name is a single directory name, not a path.
+import { SkillLoader, type SkillFileReadOptions } from "local-skills-mcp";
+
+const loader = new SkillLoader(["./skills"]);
+const options: SkillFileReadOptions = { maxBytes: 16384 };
+const chunks: string[] = [];
+while (true) {
+  const page = await loader.readSkillFilePage(
+    "release-notes",
+    "template.md",
+    options
+  );
+  chunks.push(page.content);
+  if (page.nextOffset === undefined) break;
+  options.offset = page.nextOffset;
+  options.version = page.version;
+}
+const template = chunks.join("");
 ```
 
-**Cause:** `skill_name` contained a path separator, a null byte, or was `.` / `..`
-
-**Solution:** Pass the skill's directory name on its own, e.g. `code-reviewer`
-
-#### Invalid SKILL.md Format
+### LocalSkillsServer
 
 ```typescript
-Error: SKILL.md must start with YAML frontmatter (---)
-```
-
-**Cause:** SKILL.md file doesn't begin with `---` delimiter
-
-**Solution:** Ensure SKILL.md follows the correct format:
-
-```markdown
----
-name: Skill Name
-description: Skill description
----
-
-Skill content here...
-```
-
-#### Missing Required Fields
-
-```typescript
-Error: SKILL.md frontmatter must include "name" field
-```
-
-**Cause:** YAML frontmatter is missing required `name` or `description`
-
-**Solution:** Add both required fields to frontmatter:
-
-```yaml
----
-name: My Skill
-description: What this skill does
----
-```
-
----
-
-## Best Practices
-
-### Skill Organization
-
-1. **Directory Structure:**
-
-   ```
-   skills/
-   ├── code-reviewer/
-   │   └── SKILL.md
-   ├── test-generator/
-   │   └── SKILL.md
-   └── refactoring-expert/
-       └── SKILL.md
-   ```
-
-2. **SKILL.md Format:**
-
-   ```markdown
-   ---
-   name: Clear Descriptive Name
-   description: Brief one-line description of what the skill does
-   ---
-
-   # Detailed instructions here
-   ```
-
-3. **Naming Conventions:**
-   - Use kebab-case for directory names: `code-reviewer`, `test-generator`
-   - Use Title Case for skill names in frontmatter: "Code Reviewer"
-   - Keep descriptions concise (< 200 characters)
-
-### Performance Optimization
-
-1. **Lazy Loading:** Skills are only fully loaded when requested
-2. **Caching:** Loaded skills are cached to avoid repeated file I/O
-3. **Registry:** Skill discovery builds a lightweight registry for fast lookups
-
-### Error Recovery
-
-The system is designed to be resilient:
-
-- Non-existent directories are silently skipped
-- Malformed skills don't prevent other skills from loading
-- Directory scan errors are logged but don't crash the server
-
----
-
-## TypeScript Usage
-
-### Installing Types
-
-```bash
-npm install local-skills-mcp
-```
-
-Types are included in the package - no separate @types package needed.
-
-### Import Examples
-
-```typescript
-// Import main server
 import { LocalSkillsServer } from "local-skills-mcp";
 
-// Import utilities
-import { getAllSkillsDirectories } from "local-skills-mcp";
-
-// Import types
-import type { Skill, SkillMetadata } from "local-skills-mcp";
-
-// Import loader (for custom usage)
-import { SkillLoader } from "local-skills-mcp";
+const server = new LocalSkillsServer(["/project/skills"], {
+  compact: true,
+  noEval: true,
+});
+await server.run();
 ```
 
-### Custom Integration Example
+Omit the first argument to use the default directories. Pass `[]` for an empty
+catalog. Options include all loader settings plus `compact`, `menuChars`,
+`prompts`, `resources`, `noEval`, `watch` and `watchIntervalMs`.
+The server uses stdout for MCP and stderr for diagnostics. Call `await server.close()`
+to release the transport, any watch timer and the signal listener.
+
+### Directory resolution and checks
 
 ```typescript
-import { SkillLoader } from "local-skills-mcp";
-import type { Skill } from "local-skills-mcp";
+import {
+  checkSkills,
+  parseCliOptions,
+  resolveDirectories,
+} from "local-skills-mcp";
 
-// Create custom loader
-const loader = new SkillLoader(["/custom/path"]);
-
-// Discover available skills
-const skills = await loader.discoverSkills();
-console.log("Available skills:", skills);
-
-// Load a specific skill
-const skill: Skill = await loader.loadSkill("my-skill");
-
-// Use the skill content
-console.log(skill.name);
-console.log(skill.content);
+const options = parseCliOptions(["--dir", "./shared", "--project-dirs"]);
+const { directories, optionalRoots } = resolveDirectories(options);
+const report = await checkSkills(directories, options, optionalRoots);
+console.log(report.valid, report.errors, report.skills);
 ```
 
----
+Set `onlyDirs: ["./skills"]` to restrict resolution to specific folders. An
+empty `onlyDirs` array selects no roots. The CLI equivalent is the repeatable
+`--only-dir` flag.
 
-## Version Information
+The [root priority rules](../README.md#directories-and-overrides) apply to
+both the CLI and the library. Use `getAllSkillsDirectories(options)` if you
+only need the list of roots. Both directory helpers accept `cwd`, `homedir`
+and `env` overrides for reproducible integrations. Passing an explicit list
+to the loader or server bypasses default discovery.
 
-This documentation is for local-skills-mcp v0.1.0.
+`checkSkills` validates the active file for each name and lists overridden
+directories in `shadowed`. Its optional third argument lists roots whose
+absence is expected. The CLI uses this for implicit `--project-dirs` candidates.
+A missing explicit root, empty catalog or invalid active file makes
+`report.valid` false.
 
-For the latest version and updates, see the [GitHub repository](https://github.com/kdpa-llc/local-skills-mcp).
+### Validate a single file
+
+```typescript
+import {
+  validateSkillContent,
+  validateSkillFile,
+  type SkillValidationResult,
+} from "local-skills-mcp";
+
+const draft =
+  "---\nname: release-notes\ndescription: Draft release notes.\n---\nWrite a summary.";
+const feedback: SkillValidationResult = validateSkillContent(draft);
+console.log(feedback.warnings);
+const saved = await validateSkillFile("./skills/release-notes/SKILL.md");
+console.log(saved.valid, saved.errors);
+```
+
+Both return the same findings as `validate_skill`. File validation reads
+through the first non-whitespace body text, enough to detect an empty prompt.

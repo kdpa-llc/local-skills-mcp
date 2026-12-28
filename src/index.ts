@@ -5,274 +5,68 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
-  Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import path from "path";
 import fs from "fs";
-import os from "os";
+import {
+  VERSION,
+  REPO_ROOT,
+  isTruthyEnv,
+  getAllSkillsDirectories,
+  parseCliOptions,
+  resolveDirectories,
+} from "./cli.js";
+import { checkSkills } from "./skill-check.js";
 import { fileURLToPath } from "url";
-import { SkillLoader } from "./skill-loader.js";
+import { matchMode } from "./skill-search.js";
+import { requireSkillName } from "./skill-name.js";
+import { formatFileList, formatSearchPage, pageDetails } from "./pagination.js";
+import { readReference, SkillLoader } from "./skill-loader.js";
 import { validateSkillFile } from "./skill-validator.js";
 import { evaluateSkill } from "./eval-runner.js";
-import { LocalSkillsServerOptions } from "./types.js";
+import type { LocalSkillsServerOptions } from "./types.js";
+import { describeTools } from "./tool-definitions.js";
+import { menuSize, skillMenu } from "./skill-menu.js";
+import { watchCatalog, watchInterval } from "./catalog-watch.js";
+import { registerSkillResources, resourceLinks } from "./skill-resources.js";
+import { registerSkillPrompts } from "./skill-prompts.js";
 
-// Get version from package.json (single source of truth)
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const REPO_ROOT = path.join(__dirname, "..");
-// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const packageJson = JSON.parse(
-  fs.readFileSync(path.join(__dirname, "../package.json"), "utf-8")
-);
-// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-const VERSION = packageJson.version;
+export {
+  SkillLoader,
+  requireSkillName,
+  checkSkills,
+  getAllSkillsDirectories,
+  parseCliOptions,
+  resolveDirectories,
+};
+export {
+  validateSkillFile,
+  validateSkillContent,
+  type SkillValidationResult,
+} from "./skill-validator.js";
+export type { SkillSummary, SkillMatchMode } from "./skill-search.js";
+export type { ResolvedCliOptions, SkillsDirectoryOptions } from "./cli.js";
+export type { CatalogCheck, SkillCheck } from "./skill-check.js";
+export type {
+  LocalSkillsServerOptions,
+  Page,
+  SkillFileEntry,
+  SkillFileReadOptions,
+  SkillFilePage,
+  Skill,
+  SkillLoaderOptions,
+  SkillLocation,
+  SkillMetadata,
+  SkillSearchPage,
+  SkillSearchResult,
+} from "./types.js";
 
-export interface ResolvedCliOptions {
-  dirs: string[];
-  noDefaultDirs: boolean;
-  noBuiltins: boolean;
-  projectDirs: boolean;
-  recursive: boolean;
-  compact: boolean;
-  help: boolean;
-}
-
-export interface SkillsDirectoryOptions extends Partial<ResolvedCliOptions> {
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
-  homedir?: string;
-}
-
-const PROJECT_SKILL_SUBDIRS = [
-  path.join(".claude", "skills"),
-  path.join(".codex", "skills"),
-  path.join(".agents", "skills"),
-  "skills",
-];
-
-function isTruthyEnv(value: string | undefined): boolean {
-  if (!value) {
-    return false;
-  }
-  const normalized = value.trim().toLowerCase();
-  return normalized === "1" || normalized === "true";
-}
-
-function expandHomeDir(inputPath: string, home: string): string {
-  if (inputPath === "~") {
-    return home;
-  }
-  if (inputPath.startsWith("~/") || inputPath.startsWith("~\\")) {
-    return path.join(home, inputPath.slice(2));
-  }
-  return inputPath;
-}
-
-function safeRealpath(targetPath: string): string {
-  try {
-    return fs.realpathSync(targetPath);
-  } catch {
-    return path.resolve(targetPath);
-  }
-}
-
-/**
- * Parse CLI flags and environment variable equivalents for local-skills-mcp.
- */
-export function parseCliOptions(
-  argv: string[] = process.argv.slice(2),
-  env: NodeJS.ProcessEnv = process.env,
-  home: string = os.homedir()
-): ResolvedCliOptions {
-  const dirs: string[] = [];
-  if (env.SKILLS_DIRS) {
-    for (const rawDir of env.SKILLS_DIRS.split(path.delimiter)) {
-      const trimmed = rawDir.trim();
-      if (trimmed.length > 0) {
-        dirs.push(expandHomeDir(trimmed, home));
-      }
-    }
-  }
-
-  let noDefaultDirs = isTruthyEnv(env.LOCAL_SKILLS_NO_DEFAULTS);
-  let noBuiltins = isTruthyEnv(env.LOCAL_SKILLS_NO_BUILTINS);
-  let projectDirs = isTruthyEnv(env.LOCAL_SKILLS_PROJECT_DIRS);
-  let recursive = isTruthyEnv(env.LOCAL_SKILLS_RECURSIVE);
-  let compact = isTruthyEnv(env.LOCAL_SKILLS_COMPACT);
-  let help = false;
-
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--dir") {
-      const value = argv[i + 1]?.trim();
-      if (!value) {
-        throw new Error("Missing value for --dir");
-      }
-      dirs.push(expandHomeDir(value, home));
-      i++;
-    } else if (arg.startsWith("--dir=")) {
-      const value = arg.slice("--dir=".length).trim();
-      if (!value) {
-        throw new Error("Missing value for --dir");
-      }
-      dirs.push(expandHomeDir(value, home));
-    } else if (arg === "--no-default-dirs") {
-      noDefaultDirs = true;
-    } else if (arg === "--no-builtins") {
-      noBuiltins = true;
-    } else if (arg === "--project-dirs") {
-      projectDirs = true;
-    } else if (arg === "--recursive") {
-      recursive = true;
-    } else if (arg === "--compact") {
-      compact = true;
-    } else if (arg === "--help" || arg === "-h") {
-      help = true;
-    } else {
-      throw new Error(`Unknown option: ${arg}`);
-    }
-  }
-
-  return {
-    dirs,
-    noDefaultDirs,
-    noBuiltins,
-    projectDirs,
-    recursive,
-    compact,
-    help,
-  };
-}
-
-const CLI_USAGE = `Usage: local-skills-mcp [options]
-
-Options:
-  --dir <path>        Add an explicit skills directory (repeatable; env: SKILLS_DIRS)
-  --no-default-dirs   Do not auto-add ~/.claude/skills, ./.claude/skills, or ./skills
-                      (env: LOCAL_SKILLS_NO_DEFAULTS=1)
-  --no-builtins       Do not include package built-in skills
-                      (env: LOCAL_SKILLS_NO_BUILTINS=1)
-  --project-dirs      Append cwd project roots (.claude/skills, .codex/skills,
-                      .agents/skills, skills); skipped when cwd is the home directory
-                      (env: LOCAL_SKILLS_PROJECT_DIRS=1)
-  --recursive         Enable bounded recursive discovery (depth 8)
-                      (env: LOCAL_SKILLS_RECURSIVE=1)
-  --compact           Keep get_skill description short instead of listing every skill
-                      (env: LOCAL_SKILLS_COMPACT=1)
-  -h, --help          Show this help message`;
-
-/**
- * Get all skills directories to aggregate from (ordered low to high priority).
- */
-export function getAllSkillsDirectories(
-  options: SkillsDirectoryOptions = {}
-): string[] {
-  const env = options.env ?? process.env;
-  const cwd = options.cwd ?? process.cwd();
-  const home = options.homedir ?? os.homedir();
-  const envDefaults = parseCliOptions([], env, home);
-
-  const noBuiltins = options.noBuiltins ?? envDefaults.noBuiltins;
-  const noDefaultDirs = options.noDefaultDirs ?? envDefaults.noDefaultDirs;
-  const projectDirs = options.projectDirs ?? envDefaults.projectDirs;
-  const explicitDirs = options.dirs ?? envDefaults.dirs;
-
-  const directories: string[] = [];
-
-  // 1. Package built-in skills (lowest priority)
-  if (!noBuiltins) {
-    const packageRoot = path.join(__dirname, "..");
-    const packageSkills = path.join(packageRoot, "skills");
-    if (fs.existsSync(packageSkills)) {
-      directories.push(packageSkills);
-    }
-  }
-
-  // 2. Standard default locations (when enabled)
-  if (!noDefaultDirs) {
-    const homeClaudeSkills = path.join(home, ".claude", "skills");
-    if (fs.existsSync(homeClaudeSkills)) {
-      directories.push(homeClaudeSkills);
-    }
-
-    const projectClaudeSkills = path.join(cwd, ".claude", "skills");
-    if (fs.existsSync(projectClaudeSkills)) {
-      directories.push(projectClaudeSkills);
-    }
-
-    const defaultSkills = path.join(cwd, "skills");
-    if (fs.existsSync(defaultSkills)) {
-      directories.push(defaultSkills);
-    }
-  }
-
-  // 3. Explicit --dir / SKILLS_DIRS entries
-  for (const dir of explicitDirs) {
-    const expanded = expandHomeDir(dir, home);
-    directories.push(
-      path.isAbsolute(expanded) ? expanded : path.resolve(cwd, expanded)
-    );
-  }
-
-  // 4. Legacy single SKILLS_DIR environment variable
-  if (env.SKILLS_DIR) {
-    directories.push(expandHomeDir(env.SKILLS_DIR, home));
-  }
-
-  // 5. Optional project roots relative to cwd (skipped when cwd === homedir)
-  if (projectDirs && safeRealpath(cwd) !== safeRealpath(home)) {
-    for (const subDir of PROJECT_SKILL_SUBDIRS) {
-      const candidate = path.join(cwd, subDir);
-      const existingIndex = directories.indexOf(candidate);
-      if (existingIndex !== -1) {
-        directories.splice(existingIndex, 1);
-      }
-      directories.push(candidate);
-    }
-  }
-
-  return directories;
-}
-
-/**
- * Validate and normalize a `skill_name` tool argument.
- *
- * Tool arguments arrive untyped over the wire, so the name is checked here
- * before it is ever used to build a filesystem path. Path separators are
- * rejected outright: a skill name always identifies a single directory inside
- * a configured skills directory, never a path into one.
- *
- * @param value - The raw `skill_name` argument from the tool call
- * @returns The trimmed skill name
- * @throws {Error} If the value is missing, not a string, or not a plain name
- *
- * @example
- * ```typescript
- * requireSkillName("code-reviewer"); // 'code-reviewer'
- * requireSkillName("../../etc");     // throws
- * ```
- */
-export function requireSkillName(value: unknown): string {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    throw new Error("skill_name is required and must be a non-empty string");
-  }
-
-  const skillName = value.trim();
-
-  if (
-    skillName.includes("/") ||
-    skillName.includes("\\") ||
-    skillName.includes("\0") ||
-    skillName === "." ||
-    skillName === ".."
-  ) {
-    throw new Error(
-      `Invalid skill_name "${skillName}". A skill name is a single directory name, not a path.`
-    );
-  }
-
-  return skillName;
-}
+/** Clients can show this to the model before it has seen any tool. */
+const INSTRUCTIONS =
+  "Skills are folders of instructions for specific kinds of work, such as a release process or a document format. " +
+  "Before starting a task that a skill could cover, call search_skills with a few keywords from the task. " +
+  "Load the best match with get_skill and follow it. " +
+  "When the instructions mention another file in the skill, read it with get_skill_file.";
 
 /**
  * Read an optional string tool argument, rejecting wrong-typed values.
@@ -316,7 +110,14 @@ export function optionalNumber(
   return value;
 }
 
-const SKILLS_DIRS = getAllSkillsDirectories();
+function pageArguments(args: Record<string, unknown> | undefined) {
+  const limit = optionalNumber(args?.limit, "limit");
+  if (limit !== undefined && limit < 1)
+    throw new Error("limit must be at least 1");
+  if (limit !== undefined && !Number.isSafeInteger(limit))
+    throw new Error("limit must be an integer");
+  return { limit, offset: optionalNumber(args?.offset, "offset") };
+}
 
 /**
  * Main MCP server class for serving skills to AI clients.
@@ -336,6 +137,10 @@ export class LocalSkillsServer {
   private skillLoader: SkillLoader;
   private skillsDirs: string[];
   private compact: boolean;
+  private menuChars: number;
+  private noEval: boolean;
+  private resources: boolean;
+  private stopWatching?: () => void;
 
   /**
    * Creates a new LocalSkillsServer instance.
@@ -347,31 +152,84 @@ export class LocalSkillsServer {
    *   directories discovered at startup by {@link getAllSkillsDirectories}.
    *   Pass an explicit list to serve a fixed set — tests use this to stay
    *   independent of whatever the host machine has in `~/.claude/skills`.
-   * @param options - Optional server and discovery settings (recursive, compact).
+   * @param options - Optional server and discovery settings, including prompts and compact mode.
    */
-  constructor(
-    skillsDirs: string[] = SKILLS_DIRS,
-    options: LocalSkillsServerOptions = {}
-  ) {
+  constructor(skillsDirs?: string[], options: LocalSkillsServerOptions = {}) {
+    const prompts =
+      options.prompts ?? isTruthyEnv(process.env.LOCAL_SKILLS_PROMPTS);
+    this.resources =
+      options.resources ?? isTruthyEnv(process.env.LOCAL_SKILLS_RESOURCES);
+    const watch =
+      options.watch ??
+      (options.watchIntervalMs !== undefined ||
+        isTruthyEnv(process.env.LOCAL_SKILLS_WATCH));
+    const interval = watchInterval(options.watchIntervalMs);
+    this.compact = options.compact ?? false;
+    this.menuChars = menuSize(options.menuChars);
+    const watchTools = watch && !this.compact;
+    const watchPrompts = watch && prompts;
+    const watchResources = watch && this.resources;
     this.server = new Server(
       {
         name: "local-skills-mcp",
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         version: VERSION,
       },
       {
+        instructions: INSTRUCTIONS,
         capabilities: {
-          tools: {},
+          tools: watchTools ? { listChanged: true } : {},
+          ...(this.resources
+            ? {
+                resources: watchResources ? { listChanged: true } : {},
+                completions: {},
+              }
+            : {}),
+          ...(prompts
+            ? { prompts: watchPrompts ? { listChanged: true } : {} }
+            : {}),
         },
       }
     );
 
-    this.skillsDirs = skillsDirs;
-    this.compact = options.compact ?? false;
-    this.skillLoader = new SkillLoader(skillsDirs, options);
+    this.skillsDirs = skillsDirs
+      ? [...skillsDirs]
+      : getAllSkillsDirectories({ watch });
+    this.noEval =
+      options.noEval ?? isTruthyEnv(process.env.LOCAL_SKILLS_NO_EVAL);
+    this.skillLoader = new SkillLoader(this.skillsDirs, options);
 
     this.setupHandlers();
+    if (prompts) registerSkillPrompts(this.server, this.skillLoader);
+    if (this.resources) registerSkillResources(this.server, this.skillLoader);
+    if (watchTools || watchPrompts || watchResources) {
+      this.server.oninitialized = () => {
+        this.stopWatching ??= watchCatalog(
+          this.skillLoader,
+          interval,
+          {
+            tools: watchTools
+              ? () => this.server.sendToolListChanged()
+              : undefined,
+            resources: watchResources
+              ? () => this.server.sendResourceListChanged()
+              : undefined,
+            prompts: watchPrompts
+              ? () => this.server.sendPromptListChanged()
+              : undefined,
+          },
+          this.menuChars
+        );
+      };
+    }
+    this.server.onclose = () => this.release();
     this.setupErrorHandling();
+  }
+
+  private release(): void {
+    process.off("SIGINT", this.handleSigint);
+    this.server.oninitialized = undefined;
+    this.stopWatching?.();
+    this.stopWatching = undefined;
   }
 
   private setupErrorHandling(): void {
@@ -427,216 +285,69 @@ export class LocalSkillsServer {
           "Loads full prompt instructions for a skill by exact name. " +
           "Call search_skills first to find relevant skill names.";
       } else {
-        // Discover skills to get current list
-        const skillNames = await this.skillLoader.discoverSkills();
-
-        // Build enhanced description for get_skill following Claude Skills best practices
-        // Pattern: [What it does]. [Value proposition]. Use when [trigger conditions].
+        const skills = await this.skillLoader.listSkillSummaries();
+        // Some clients cut long descriptions, so keep the advice above the list.
         getSkillDescription =
-          "Loads specialized expert prompt instructions that transform your capabilities for specific tasks. " +
-          "Each skill provides comprehensive guidance, proven methodologies, and domain-specific best practices. " +
-          "Use when you need focused expertise, systematic approaches, or professional standards for any task that would benefit from specialized knowledge. " +
-          "Invoke with the skill name to receive detailed instructions that enhance your problem-solving approach with structured, expert-level guidance.";
+          "Load the full instructions for a skill using its exact directory name. " +
+          "Call search_skills to find a skill by keyword." +
+          `\n\n${skillMenu(skills, this.menuChars)}`;
 
-        // Package built-in skills ensure there are always skills available
-        if (skillNames.length > 0) {
-          // Fetch metadata for each skill to get descriptions
-          const skillsWithDescriptions: string[] = [];
-          for (const skillName of skillNames) {
-            try {
-              const metadata =
-                await this.skillLoader.getSkillMetadata(skillName);
-              // Truncate description if too long (max 1024 chars)
-              let description = metadata.description;
-              if (description.length > 1024) {
-                description = description.substring(0, 1021) + "...";
-              }
-              skillsWithDescriptions.push(`- ${skillName}: ${description}`);
-            } catch {
-              // If metadata fails to load, just show the skill name
-              skillsWithDescriptions.push(`- ${skillName}`);
-            }
-          }
-          getSkillDescription += `\n\nAvailable skills:\n${skillsWithDescriptions.join("\n")}`;
-        } else {
+        if (skills.length === 0) {
           // Say so plainly rather than advertising expertise that is not there,
           // and name the directories that were searched so the gap is fixable.
           const searched =
             this.skillsDirs.length > 0
               ? this.skillsDirs.map((dir) => `- ${dir}`).join("\n")
               : "- (none configured)";
-          getSkillDescription += `\n\nNo skills currently available. Check configured directories:\n${searched}`;
+          getSkillDescription += ` Check configured directories:\n${searched}`;
         }
       }
 
-      const tools: Tool[] = [
-        {
-          name: "get_skill",
-          description: getSkillDescription,
-          inputSchema: {
-            type: "object",
-            properties: {
-              skill_name: {
-                type: "string",
-                description:
-                  'The name of the skill to retrieve (e.g., "code-reviewer", "test-generator")',
-              },
-            },
-            required: ["skill_name"],
-          },
-        },
-        {
-          name: "search_skills",
-          description:
-            "Searches available skills by keyword or lists all skills when query is omitted. " +
-            "Returns matching skill names and short descriptions.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              query: {
-                type: "string",
-                description:
-                  "Optional keyword query to rank matching skills by name and description",
-              },
-              limit: {
-                type: "number",
-                description:
-                  "Optional maximum number of skills to return (default 50, max 200)",
-              },
-            },
-          },
-        },
-        {
-          name: "get_skill_file",
-          description:
-            "Reads a UTF-8 text file (such as reference.md or a template) from inside a discovered skill directory. " +
-            "Rejects paths outside the skill folder.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              skill_name: {
-                type: "string",
-                description: "The skill directory name",
-              },
-              relative_path: {
-                type: "string",
-                description:
-                  'Relative path inside the skill directory (e.g., "reference.md", "templates/report.md")',
-              },
-            },
-            required: ["skill_name", "relative_path"],
-          },
-        },
-        {
-          name: "validate_skill",
-          description:
-            "Validates a SKILL.md file against name/description/frontmatter rules and returns errors + warnings.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              skill_name: {
-                type: "string",
-                description: "The skill directory name to validate",
-              },
-            },
-            required: ["skill_name"],
-          },
-        },
-        {
-          name: "evaluate_skill",
-          description:
-            "Runs Anthropic skill-creator eval loop for a skill (requires Python, Claude CLI auth, and an eval set JSON; legacy layouts may also require ANTHROPIC_API_KEY + anthropic package).",
-          inputSchema: {
-            type: "object",
-            properties: {
-              skill_name: {
-                type: "string",
-                description: "The skill directory name to evaluate",
-              },
-              eval_set_path: {
-                type: "string",
-                description:
-                  "Optional path to eval set JSON. If omitted, common default locations are checked.",
-              },
-              max_iterations: {
-                type: "number",
-                description: "Optional max optimization iterations",
-              },
-              num_workers: {
-                type: "number",
-                description:
-                  "Optional evaluator parallel workers (defaults to 1 for stable trigger measurements)",
-              },
-              runs_per_query: {
-                type: "number",
-                description:
-                  "Optional repeats per query (defaults to 1; increase for variance analysis)",
-              },
-              timeout_seconds: {
-                type: "number",
-                description:
-                  "Optional timeout per query in seconds (defaults to 120)",
-              },
-              holdout: {
-                type: "number",
-                description:
-                  "Optional holdout fraction for run_loop test split (defaults to 0.4, use 0 to disable holdout)",
-              },
-              trigger_threshold: {
-                type: "number",
-                description:
-                  "Optional trigger-rate threshold for pass/fail decisions (defaults to 0.5)",
-              },
-              description_override: {
-                type: "string",
-                description:
-                  "Optional starting description override for what-if optimization without editing SKILL.md first",
-              },
-              model: {
-                type: "string",
-                description:
-                  'Optional model passed to Claude CLI (defaults to "sonnet")',
-              },
-            },
-            required: ["skill_name"],
-          },
-        },
-      ];
-
-      return { tools };
+      return { tools: describeTools(getSkillDescription, this.noEval) };
     });
 
     // Handle tool calls
-    this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
-      try {
-        switch (request.params.name) {
-          case "get_skill":
-            return await this.handleGetSkill(request.params.arguments);
-          case "search_skills":
-            return await this.handleSearchSkills(request.params.arguments);
-          case "get_skill_file":
-            return await this.handleGetSkillFile(request.params.arguments);
-          case "validate_skill":
-            return await this.handleValidateSkill(request.params.arguments);
-          case "evaluate_skill":
-            return await this.handleEvaluateSkill(request.params.arguments);
+    this.server.setRequestHandler(
+      CallToolRequestSchema,
+      async (request, extra) => {
+        try {
+          switch (request.params.name) {
+            case "get_skill":
+              return await this.handleGetSkill(request.params.arguments);
+            case "search_skills":
+              return await this.handleSearchSkills(request.params.arguments);
+            case "list_skill_files":
+              return await this.handleListSkillFiles(request.params.arguments);
+            case "get_skill_file":
+              return await this.handleGetSkillFile(request.params.arguments);
+            case "validate_skill":
+              return await this.handleValidateSkill(request.params.arguments);
+            case "evaluate_skill":
+              if (this.noEval)
+                throw new Error("evaluate_skill is disabled for this server");
+              return await this.handleEvaluateSkill(
+                request.params.arguments,
+                extra?.signal
+              );
 
-          default:
-            throw new Error(`Unknown tool: ${request.params.name}`);
+            default:
+              throw new Error(`Unknown tool: ${request.params.name}`);
+          }
+        } catch (error) {
+          const errorMessage =
+            error instanceof Error ? error.message : String(error);
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: `Error: ${errorMessage}`,
+              },
+            ],
+          };
         }
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error: ${errorMessage}`,
-            },
-          ],
-        };
       }
-    });
+    );
   }
 
   private async handleValidateSkill(args: Record<string, unknown> | undefined) {
@@ -650,6 +361,7 @@ export class LocalSkillsServer {
     );
 
     return {
+      structuredContent: { ...result },
       content: [
         {
           type: "text",
@@ -659,7 +371,10 @@ export class LocalSkillsServer {
     };
   }
 
-  private async handleEvaluateSkill(args: Record<string, unknown> | undefined) {
+  private async handleEvaluateSkill(
+    args: Record<string, unknown> | undefined,
+    signal?: AbortSignal
+  ) {
     const skillName = requireSkillName(args?.skill_name);
 
     const location = await this.skillLoader.getSkillLocation(skillName);
@@ -668,6 +383,7 @@ export class LocalSkillsServer {
       {
         skill_name: skillName,
         skill_path: location.path,
+        signal,
         eval_set_path: optionalString(args?.eval_set_path, "eval_set_path"),
         max_iterations: optionalNumber(args?.max_iterations, "max_iterations"),
         num_workers: optionalNumber(args?.num_workers, "num_workers"),
@@ -715,6 +431,11 @@ export class LocalSkillsServer {
       `**Description:** ${skill.description}`,
       `**Source:** ${skill.source}`,
       `**Path:** ${skill.path}`,
+      ...(skill.disableModelInvocation
+        ? [
+            `**Invocation:** Only on request. If the user did not ask for this skill, do not follow it.`,
+          ]
+        : []),
       ``,
       `---`,
       ``,
@@ -733,45 +454,42 @@ export class LocalSkillsServer {
 
   private async handleSearchSkills(args: Record<string, unknown> | undefined) {
     const query = optionalString(args?.query, "query");
-    const limit = optionalNumber(args?.limit, "limit");
-    if (limit !== undefined && limit < 1) {
-      throw new Error("limit must be at least 1");
-    }
-
-    const results = await this.skillLoader.searchSkills(query, limit);
-    const trimmedQuery = query?.trim() ?? "";
-
-    if (results.length === 0) {
-      return {
-        content: [
-          {
-            type: "text",
-            text:
-              trimmedQuery.length > 0
-                ? `No skills matched "${trimmedQuery}".`
-                : "No skills currently available.",
-          },
-        ],
-      };
-    }
-
-    const header =
-      trimmedQuery.length > 0
-        ? `Matching skills (${results.length}):`
-        : `Available skills (${results.length}):`;
-    const lines = results.map((item) =>
-      item.description
-        ? `- ${item.name}: ${item.description}`
-        : `- ${item.name}`
+    const { limit, offset } = pageArguments(args);
+    const page = await this.skillLoader.searchSkillsPage(
+      query,
+      limit,
+      offset,
+      matchMode(args?.match),
+      true
     );
+    const skills = page.results.map(({ name, description }) => ({
+      name,
+      description,
+    }));
+    return {
+      content: [{ type: "text", text: formatSearchPage(page, query) }],
+      structuredContent: { skills, ...pageDetails(page) },
+    };
+  }
 
+  private async handleListSkillFiles(
+    args: Record<string, unknown> | undefined
+  ) {
+    const skillName = requireSkillName(args?.skill_name);
+    const dir = optionalString(args?.relative_path, "relative_path");
+    const { limit, offset } = pageArguments(args);
+    const page = await this.skillLoader.listSkillFiles(
+      skillName,
+      dir,
+      limit,
+      offset
+    );
     return {
       content: [
-        {
-          type: "text",
-          text: `${header}\n${lines.join("\n")}`,
-        },
+        { type: "text", text: formatFileList(skillName, page) },
+        ...(this.resources ? resourceLinks(skillName, page.results) : []),
       ],
+      structuredContent: { files: page.results, ...pageDetails(page) },
     };
   }
 
@@ -784,16 +502,24 @@ export class LocalSkillsServer {
       );
     }
 
-    const file = await this.skillLoader.readSkillFile(skillName, relativePath);
-
-    return {
-      content: [
-        {
-          type: "text",
-          text: file.content,
-        },
-      ],
-    };
+    const { content: text, details } = await readReference(
+      this.skillLoader,
+      skillName,
+      relativePath,
+      {
+        offset: optionalNumber(args?.offset, "offset"),
+        maxBytes: optionalNumber(args?.max_bytes, "max_bytes"),
+        version: optionalString(args?.version, "version"),
+      }
+    );
+    const content = [{ type: "text", text }];
+    if (details.next_offset !== undefined) {
+      content.push({
+        type: "text",
+        text: `Continue with offset ${details.next_offset} and version "${details.version}". File size: ${details.total_bytes} bytes.`,
+      });
+    }
+    return { content, structuredContent: details };
   }
 
   /**
@@ -810,7 +536,7 @@ export class LocalSkillsServer {
    * const server = new LocalSkillsServer();
    * await server.run();
    * // Output to stderr:
-   * // Local Skills MCP Server v0.1.0 running on stdio
+   * // Local Skills MCP Server v<version> running on stdio
    * // Aggregating skills from 3 directories:
    * //   - /home/user/.claude/skills
    * //   - /home/user/project/.claude/skills
@@ -830,10 +556,6 @@ export class LocalSkillsServer {
   /**
    * Closes the server and releases all resources.
    *
-   * This method properly shuts down the MCP server and waits for all
-   * file handles and resources to be released. This is particularly
-   * important on Windows where file handles may take longer to release.
-   *
    * @example
    * ```typescript
    * const server = new LocalSkillsServer();
@@ -845,42 +567,18 @@ export class LocalSkillsServer {
   async close(): Promise<void> {
     // Drop the signal handler first so repeated construct/close cycles do not
     // accumulate listeners on the process.
-    process.off("SIGINT", this.handleSigint);
+    this.release();
     await this.server.close();
-    // Allow time for all handles to be released (important on Windows)
-    await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
 
-// Start the server only if this module is being run directly
+// npm's bin entry can be a symlink. Importing the library must also work
+// with process.argv[1] missing or set to a non-existent script (e.g. stdin).
 /* istanbul ignore if */
 if (
-  import.meta.url === `file://${process.argv[1]}` ||
-  (process.argv[1] && __filename === fs.realpathSync(process.argv[1]))
+  process.argv[1] &&
+  fs.existsSync(process.argv[1]) &&
+  fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])
 ) {
-  let cliOptions: ResolvedCliOptions;
-  try {
-    cliOptions = parseCliOptions(process.argv.slice(2), process.env);
-  } catch (error) {
-    console.error(
-      `Invalid arguments: ${error instanceof Error ? error.message : String(error)}`
-    );
-    console.error(CLI_USAGE);
-    process.exit(1);
-  }
-
-  if (cliOptions.help) {
-    console.log(CLI_USAGE);
-    process.exit(0);
-  }
-
-  const dirs = getAllSkillsDirectories(cliOptions);
-  const server = new LocalSkillsServer(dirs, {
-    recursive: cliOptions.recursive,
-    compact: cliOptions.compact,
-  });
-  server.run().catch((error) => {
-    console.error("Fatal error running server:", error);
-    process.exit(1);
-  });
+  void import("./cli-main.js").then(({ runCli }) => runCli());
 }

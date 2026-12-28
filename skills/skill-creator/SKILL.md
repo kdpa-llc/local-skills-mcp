@@ -72,6 +72,12 @@ Based on **Anthropic's Claude Skills best practices**, descriptions should help 
 - ❌ "A testing expert" (doesn't explain what it does or when to use)
 - ❌ "General programming assistant" (too generic, no specific use case)
 
+### Skills Only a Person May Start
+
+If a skill has side effects and the user wants to decide when it runs, add
+`disable-model-invocation: true` to the YAML header. Agents then no longer see
+it in the skill list or search results. The user asks for it by name.
+
 ## Skill Content Best Practices
 
 ### 1. Clear Role Definition
@@ -161,7 +167,9 @@ Or project-local:
 
 3. **Create SKILL.md**: Use the template above
 
-4. **Test**: Restart your MCP client and invoke the skill
+4. **Test** the skill with `search_skills`, `validate_skill` and `get_skill`.
+   An edit inside a configured root appears on the next call. If the default
+   root itself is new, enable `--watch`, add `--dir` or restart the server.
 
 ## Skill Content Tips
 
@@ -195,8 +203,8 @@ Or project-local:
 Before saving your SKILL.md, verify:
 
 - [ ] YAML frontmatter starts with `---` and ends with `---`
-- [ ] `name` field is lowercase, hyphenated, under 64 chars
-- [ ] `description` field is under 1024 chars and includes trigger keywords
+- [ ] `name` field is lowercase, hyphenated, at most 64 chars
+- [ ] `description` field is at most 1024 chars and includes trigger keywords
 - [ ] Skill content clearly defines the role and task
 - [ ] Instructions are specific and actionable
 - [ ] Examples are included where helpful
@@ -264,17 +272,27 @@ When helping users create skills, guide them through the format, ask clarifying 
 
 ## Validation and Evaluation Workflow
 
-Use these MCP tools to iterate quickly on a skill:
+Check the active skills locally with `local-skills-mcp --check`. For a
+single skill, use its directory name as `skill_name` even when the YAML
+title differs. Use `list_skill_files` and `get_skill_file` to inspect linked
+examples and templates. To isolate a project's skills from built-ins and other
+configured roots, run `local-skills-mcp --only-dir ./skills --check`. Inspect
+the resulting prompt locally with `--only-dir ./skills --show my-skill`.
 
 1. **validate_skill** (always available, no external dependencies)
    - Checks required frontmatter and formatting rules.
    - Reports:
-     - **Errors**: invalid/missing `SKILL.md`, invalid `name`, invalid `description`, unexpected frontmatter keys.
-     - **Warnings**: weak descriptions, missing `Use when` trigger phrase, empty body content.
+     - **Errors**: invalid/missing `SKILL.md`, invalid `name`, invalid `description`.
+     - **Warnings**: weak descriptions, missing `Use when` trigger phrase, a `name` that differs from its directory, keys outside the Agent Skills format, empty body content.
 
 2. **evaluate_skill** (optional, requires external setup)
+   - The server can disable this tool with `--no-eval`. Evaluation may
+     send data to an external provider and incur charges. Use it only when
+     external evaluation is authorized.
    - Runs Anthropic's Python eval loop (`run_loop.py`) to optimize descriptions using eval data.
    - Requirements:
+     - A source checkout with the `vendor/anthropic-skills` submodule
+       initialized. The npm tarball omits the Python runner.
      - Python (`python3` or `python`)
      - Claude CLI (`claude`) with an authenticated session (OAuth)
      - Eval set JSON file (pass `eval_set_path` or place it in a default location)

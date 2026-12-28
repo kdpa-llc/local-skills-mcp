@@ -1,21 +1,18 @@
 #!/usr/bin/env node
 
-/**
- * Link Verification Script
- *
- * Verifies that all links in markdown files are valid and up-to-date.
- * Checks internal links and external URLs (with optional network check).
- */
+/** Offline checks for the repository guides. Never fetch a link target. */
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import MarkdownIt from "markdown-it";
 
-import { readFileSync, existsSync } from "fs";
-import { resolve, join, dirname } from "path";
-import { fileURLToPath } from "url";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const projectRoot = resolve(__dirname, "..");
-
-// Files to check
+const markdown = new MarkdownIt({ html: true });
 const markdownFiles = [
   "README.md",
   "CHANGELOG.md",
@@ -23,108 +20,159 @@ const markdownFiles = [
   "SECURITY.md",
   "CODE_OF_CONDUCT.md",
   "QUICK_START.md",
+  "PUBLISHING.md",
+  "docs/API.md",
+  "docs/ARCHITECTURE.md",
+  "docs/DEVELOPER_GUIDE.md",
+  "scripts/README.md",
 ];
 
-// Patterns to extract links
-const markdownLinkPattern = /\[([^\]]+)\]\[([^\]]+)\]/g;
-const refLinkPattern = /^\[([^\]]+)\]:\s*(.+)$/gm;
-const inlineUrlPattern = /\[([^\]]+)\]\(([^)]+)\)/g;
+function parseDocument(file) {
+  const env = {};
+  const tokens = markdown.parse(readFileSync(file, "utf8"), env);
+  const references = env.references ?? {};
+  const anchors = new Set();
+  const destinations = new Map();
+  const missing = [];
+  let line = 1;
 
-let errors = 0;
-let warnings = 0;
-
-console.log("🔍 Verifying links in markdown files...\n");
-
-markdownFiles.forEach((file) => {
-  const filePath = join(projectRoot, file);
-
-  if (!existsSync(filePath)) {
-    console.log(`⚠️  ${file}: File not found (skipping)`);
-    warnings++;
-    return;
-  }
-
-  console.log(`📄 Checking ${file}...`);
-  const content = readFileSync(filePath, "utf-8");
-
-  // Extract reference links
-  const references = new Map();
-  let match;
-
-  while ((match = refLinkPattern.exec(content)) !== null) {
-    references.set(match[1], match[2]);
-  }
-
-  console.log(`   Found ${references.size} reference links`);
-
-  // Check markdown reference-style links
-  const markdownLinks = [];
-  while ((match = markdownLinkPattern.exec(content)) !== null) {
-    markdownLinks.push({ text: match[1], ref: match[2] });
-  }
-
-  // Verify references exist
-  let fileErrors = 0;
-  markdownLinks.forEach((link) => {
-    if (!references.has(link.ref)) {
-      console.log(`   ❌ Missing reference: [${link.text}][${link.ref}]`);
-      fileErrors++;
+  for (const [index, token] of tokens.entries()) {
+    if (token.map) line = token.map[0] + 1;
+    if (token.type === "heading_open") {
+      // The project's headings use lowercase IDs with punctuation omitted.
+      // Keep the space after a leading emoji, e.g. "🎯 Usage" becomes "-usage".
+      const base = tokens[index + 1].children
+        .map((child) => child.content)
+        .join("")
+        .trim()
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\p{M} _-]/gu, "")
+        .replaceAll(" ", "-");
+      let id = base;
+      for (let suffix = 1; anchors.has(id); suffix++) id = `${base}-${suffix}`;
+      anchors.add(id);
     }
-  });
-
-  // Check inline links for local file references
-  while ((match = inlineUrlPattern.exec(content)) !== null) {
-    const url = match[2];
-
-    // Check if it's a local file reference (not a URL or anchor)
-    if (
-      !url.startsWith("http") &&
-      !url.startsWith("#") &&
-      !url.startsWith("mailto:")
-    ) {
-      const localPath = join(projectRoot, url);
-      if (!existsSync(localPath)) {
-        console.log(`   ❌ Broken local link: ${url}`);
-        fileErrors++;
+    if (token.type !== "inline") continue;
+    for (const child of token.children) {
+      const url = child.attrGet("href") ?? child.attrGet("src");
+      if (url) destinations.set(url, line);
+      // Unresolved references remain plain text. Code examples stay out of this check.
+      if (child.type !== "text") continue;
+      for (const match of child.content.matchAll(
+        /\[([^[\]]+)\]\[([^[\]]*)\]/g
+      )) {
+        const key = markdown.utils.normalizeReference(match[2] || match[1]);
+        if (!Object.hasOwn(references, key))
+          missing.push({ line, label: match[0] });
       }
     }
   }
+  for (const { href } of Object.values(references)) {
+    if (!destinations.has(href)) destinations.set(href, undefined);
+  }
+  return { anchors, destinations, missing };
+}
 
-  // Verify local file references in reference links
-  references.forEach((url, ref) => {
-    if (
-      !url.startsWith("http") &&
-      !url.startsWith("#") &&
-      !url.startsWith("mailto:")
-    ) {
-      const localPath = join(projectRoot, url);
-      if (!existsSync(localPath)) {
-        console.log(`   ❌ Broken reference link [${ref}]: ${url}`);
-        fileErrors++;
+export function verifyLinks(directory, files = markdownFiles) {
+  const root = realpathSync(directory);
+  const cache = new Map();
+  const errors = [];
+  let checked = 0;
+  function inside(file) {
+    const relative = path.relative(root, file);
+    return (
+      relative !== ".." &&
+      !relative.startsWith(".." + path.sep) &&
+      !path.isAbsolute(relative)
+    );
+  }
+  // existsSync and realpath can accept the wrong case on developer machines.
+  // Compare each spelling with the directory listing so Linux CI agrees.
+  const folders = new Map();
+  function exactPath(file) {
+    if (file === root) return true;
+    let dir = root;
+    for (const part of path.relative(root, file).split(path.sep)) {
+      if (!folders.has(dir)) folders.set(dir, new Set(readdirSync(dir)));
+      if (!folders.get(dir).has(part)) return false;
+      dir = path.join(dir, part);
+    }
+    return true;
+  }
+
+  function document(file) {
+    if (!cache.has(file)) {
+      if (
+        !inside(file) ||
+        !inside(realpathSync(file)) ||
+        !exactPath(file) ||
+        !statSync(file).isFile()
+      )
+        throw new Error("Expected a document in this repository");
+      cache.set(file, parseDocument(file));
+    }
+    return cache.get(file);
+  }
+
+  for (const name of files) {
+    const file = path.join(root, name);
+    let parsed;
+    try {
+      parsed = document(file);
+    } catch {
+      errors.push(`${name} — missing or unreadable document`);
+      continue;
+    }
+    const { destinations, missing } = parsed;
+    for (const { line, label } of missing)
+      errors.push(`${name}:${line} — missing reference ${label}`);
+
+    for (const [url, line] of destinations) {
+      if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url)) continue;
+      checked++;
+      const source = line ? `${name}:${line}` : name;
+      const hash = url.indexOf("#");
+      const resource = hash < 0 ? url : url.slice(0, hash);
+      const fragment = hash < 0 ? "" : url.slice(hash + 1);
+      try {
+        const relative = decodeURIComponent(resource.split("?", 1)[0]);
+        const target = relative
+          ? path.resolve(path.dirname(file), relative)
+          : file;
+        const actual = inside(target) ? realpathSync(target) : target;
+        if (!inside(actual)) {
+          errors.push(`${source} — link leaves the repository: ${url}`);
+        } else if (!exactPath(target)) {
+          errors.push(
+            `${source} — broken local link ${url} (check capitalization)`
+          );
+        } else if (
+          fragment &&
+          /\.md$/i.test(actual) &&
+          !document(actual).anchors.has(decodeURIComponent(fragment))
+        ) {
+          errors.push(`${source} — missing heading in ${url}`);
+        }
+      } catch {
+        errors.push(`${source} — broken local link ${url}`);
       }
     }
-  });
-
-  if (fileErrors === 0) {
-    console.log(`   ✅ All links verified\n`);
-  } else {
-    console.log(`   Found ${fileErrors} error(s)\n`);
-    errors += fileErrors;
   }
-});
+  return { checked, errors };
+}
 
-// Summary
-console.log("━".repeat(50));
-if (errors === 0 && warnings === 0) {
-  console.log("✅ All links verified successfully!");
-  process.exit(0);
-} else {
-  console.log(`\n⚠️  Summary: ${errors} error(s), ${warnings} warning(s)`);
-  if (errors > 0) {
-    console.log("❌ Link verification failed");
-    process.exit(1);
-  } else {
-    console.log("⚠️  Link verification passed with warnings");
-    process.exit(0);
-  }
+const script = fileURLToPath(import.meta.url);
+if (
+  process.argv[1] &&
+  existsSync(process.argv[1]) &&
+  realpathSync(process.argv[1]) === script
+) {
+  const { checked, errors } = verifyLinks(
+    path.resolve(path.dirname(script), "..")
+  );
+  for (const error of errors) console.error(error);
+  console.log(
+    `Checked ${checked} local destinations across ${markdownFiles.length} guides. Found ${errors.length} errors.`
+  );
+  if (errors.length) process.exitCode = 1;
 }
