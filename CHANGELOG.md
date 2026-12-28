@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## <small>1.3.1 (2026-12-28)</small>
+
+- fix: list new versions in the MCP Registry (#132) ([18cc101](https://github.com/kdpa-llc/local-skills-mcp/commit/18cc101)), closes [#132](https://github.com/kdpa-llc/local-skills-mcp/issues/132)
+
 ## 1.3.0 (2026-12-28)
 
 - feat: use skills as / commands in Claude Code with --native-skills (#127) ([ffd70fb](https://github.com/kdpa-llc/local-skills-mcp/commit/ffd70fb)), closes [#127](https://github.com/kdpa-llc/local-skills-mcp/issues/127)

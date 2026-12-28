@@ -1,6 +1,6 @@
 {
   "name": "local-skills-mcp",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Find, validate and load local SKILL.md files and their references on demand from MCP clients.",
   "type": "module",
   "main": "dist/index.js",
