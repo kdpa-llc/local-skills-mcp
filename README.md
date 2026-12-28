@@ -84,8 +84,16 @@ node dist/bin.js --only-dir ./skills --check
 
 ### 2. Connect an MCP client
 
-For clients that accept `mcpServers` JSON, add this entry. The example keeps
-tool descriptions short.
+Some clients have a command for it:
+
+```bash
+claude mcp add --scope user local-skills -- local-skills-mcp --compact   # Claude Code
+codex mcp add local-skills -- local-skills-mcp --compact                 # Codex
+copilot mcp add local-skills -- local-skills-mcp --compact               # GitHub Copilot
+gemini mcp add --scope user local-skills local-skills-mcp -- --compact   # Gemini CLI
+```
+
+For others, add this entry to the client's configuration:
 
 ```json
 {
@@ -98,9 +106,17 @@ tool descriptions short.
 }
 ```
 
-For a source build, set `command` to `node` and put the absolute path to
-`dist/bin.js` first in `args`. Use an absolute `--dir` if your client starts
-the server outside your project. See the [setup walkthrough](QUICK_START.md).
+| Client                | Where to add it                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| Claude Desktop        | Settings > Developer > Edit Config                                                   |
+| Cursor and Grok Build | `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project                             |
+| Cline                 | MCP Servers > Configure > Configure MCP Servers                                      |
+| VS Code               | Run `MCP: Add Server`, choose Command (stdio) and enter `local-skills-mcp --compact` |
+
+`--compact` keeps tool descriptions short. For a source build, set `command` to
+`node` and put the absolute path to `dist/bin.js` first in `args`. Use an
+absolute `--dir` if your client starts the server outside your project. See the
+[setup walkthrough](QUICK_START.md).
 
 ### 3. Try a skill
 
@@ -209,27 +225,14 @@ edits. [See the file API](docs/API.md#get_skill_file).
 Claude Code 2.1.331 or later can load skills from an MCP server as if they were
 its own. Add `--native-skills` and point the server at your shared folders.
 
-```json
-{
-  "mcpServers": {
-    "team": {
-      "command": "local-skills-mcp",
-      "args": [
-        "--native-skills",
-        "--compact",
-        "--watch",
-        "--only-dir",
-        "/path/to/team-skills"
-      ]
-    }
-  }
-}
+```bash
+claude mcp add --scope user team -- local-skills-mcp --native-skills --compact --watch --only-dir /path/to/team-skills
 ```
 
 Type `/team:release-notes` to run a skill, or let Claude pick one that fits. The
-part before the colon is the server name from your configuration. `--compact`
-avoids listing every skill a second time in the tool description. `--watch`
-announces new and edited skills while a session is open.
+part before the colon is the name you gave the server. `--compact` avoids
+listing every skill a second time in the tool description. `--watch` announces
+new and edited skills while a session is open.
 
 - Claude Code already loads `~/.claude/skills` and the project's
   `.claude/skills`. `--only-dir` leaves them out, so they do not show up twice.
