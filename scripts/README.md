@@ -160,6 +160,11 @@ The optional `--eval-limit` selects a balanced subset, with zero selecting
 the full set. Temporary case files are removed when the job completes or
 fails. Results must have one row per selected query, its original boolean
 `should_trigger` label and a boolean `pass`. Incomplete runs cannot win.
+The optimizer does not measure a candidate that is invalid or not new.
+
+If a job fails or is stopped, `<report>.partial` keeps each finished run as a
+line of JSON. If no session used a skill, a message asks you to check the
+Claude CLI, because failed sessions count as sessions without the skill.
 
 `--output` must be separate from the inputs. The optimizer checks every
 winning replacement against its original before editing, then stages the

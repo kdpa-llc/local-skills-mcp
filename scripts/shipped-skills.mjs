@@ -275,6 +275,7 @@ function runPython({ cwd, moduleName, args, context }) {
         );
         return;
       }
+      if (stderr.trim()) console.error(`${context}: ${stderr.trim()}`);
       resolve(stdout);
     });
   });
@@ -368,6 +369,8 @@ export async function runJob(
       )
   );
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  // The runs cost money. Keep the finished ones until the report is saved.
+  const partialPath = `${outputPath}.partial`;
   const temporary = fs.mkdtempSync(
     path.join(os.tmpdir(), "local-skills-evals-")
   );
@@ -422,7 +425,17 @@ export async function runJob(
             : []),
         ],
       });
-      return parseResult(stdout, context);
+      const result = parseResult(stdout, context);
+      const run = { skill: skill.name, label, ...result };
+      fs.appendFileSync(partialPath, JSON.stringify(run) + "\n");
+      if (
+        Array.isArray(result.results) &&
+        result.results.every((entry) => entry?.triggers === 0)
+      )
+        console.error(
+          `${context}: No session used the skill. Sessions that fail count like that too, so check that \`claude -p hello\` works.`
+        );
+      return result;
     }
 
     const result = await work({ args, skills, invoke });
@@ -446,7 +459,14 @@ export async function runJob(
         : []
     );
     saveResults(outputPath, inputs, output, edits);
+    fs.rmSync(partialPath, { force: true });
     return { outputPath, output };
+  } catch (error) {
+    if (!fs.existsSync(partialPath)) throw error;
+    throw new Error(
+      `${error.message}\nThe finished runs are in ${partialPath}`,
+      { cause: error }
+    );
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 3 });
   }

@@ -55,7 +55,6 @@ async function runBenchmark({ args, skills, invoke }) {
       num_workers_skills: args.numWorkers,
       repeats: args.repeats,
       description_overrides_path: args.descriptionOverridesPath || undefined,
-      local_skills_mcp_path: args.localSkillsMcpPath || undefined,
     },
     skills: reports,
   };

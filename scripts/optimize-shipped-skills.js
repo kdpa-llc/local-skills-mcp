@@ -38,25 +38,33 @@ async function runOptimization({ args, skills, invoke }) {
       loop: true,
       label: "run_loop optimization",
     });
-    const proposal = checkDescription(
-      loop.best_description ?? skill.description,
-      `Candidate for ${skill.name}`
-    );
-    const candidate = await measure(
-      skill,
-      proposal,
-      args.candidateRepeats,
-      "candidate run_eval"
-    );
+    const proposal = loop.best_description ?? skill.description;
+    let rejected;
+    try {
+      checkDescription(proposal, "The candidate");
+    } catch (error) {
+      rejected = error.message;
+    }
+    // Do not pay for a candidate that cannot win.
+    const candidate =
+      rejected || proposal === skill.description
+        ? undefined
+        : await measure(
+            skill,
+            proposal,
+            args.candidateRepeats,
+            "candidate run_eval"
+          );
     const improved =
-      candidate.median_passed > baseline.median_passed ||
-      (candidate.median_passed === baseline.median_passed &&
-        candidate.median_false_positives < baseline.median_false_positives);
-    const updated = args.apply && improved;
+      candidate !== undefined &&
+      (candidate.median_passed > baseline.median_passed ||
+        (candidate.median_passed === baseline.median_passed &&
+          candidate.median_false_positives < baseline.median_false_positives));
     const report = {
       skill: skill.name,
       baseline_description: skill.description,
       candidate_description: proposal,
+      rejected,
       baseline,
       candidate,
       loop_result: {
@@ -67,13 +75,12 @@ async function runOptimization({ args, skills, invoke }) {
         exit_reason: loop.exit_reason,
       },
       winner: improved ? "candidate" : "baseline",
-      applied: updated && proposal !== skill.description,
-      applied_noop: updated && proposal === skill.description,
+      applied: args.apply && improved,
       eval_set_size: skill.cases.length,
     };
     reports.push(report);
     console.log(
-      `[${skill.name}] baseline=${baseline.median_passed} candidate=${candidate.median_passed} winner=${report.winner}`
+      `[${skill.name}] baseline=${baseline.median_passed} candidate=${candidate?.median_passed ?? rejected ?? "unchanged"} winner=${report.winner}`
     );
   }
 
