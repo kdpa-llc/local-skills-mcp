@@ -8,7 +8,7 @@
   "bin": {
     "local-skills-mcp": "dist/bin.js"
   },
-  "mcpName": "io.github.rkdpa/local-skills-mcp",
+  "mcpName": "io.github.kdpa-llc/local-skills-mcp",
   "files": [
     "dist/**/*.js",
     "dist/**/*.d.ts",

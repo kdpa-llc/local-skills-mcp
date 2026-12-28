@@ -22,9 +22,9 @@ with `node --test scripts/package.test.mjs`.
 
 The [Publish workflow](../.github/workflows/publish.yml) pipes the public
 npm package metadata into this script. It compares the release tag, package
-identity and manifest fields with the exact version in the checkout. The
-workflow skips the npm upload for a matching publication. Invalid metadata
-stops the job. A missing prerelease belongs to the Release workflow.
+identity and manifest fields with the exact version in the checkout. Only a
+manual run uploads a missing version to npm. Invalid metadata stops the job.
+A missing prerelease belongs to the Release workflow.
 
 Run `node --test scripts/package.test.mjs` for offline fixtures covering
 manual retries, prereleases and failed lookups. See the

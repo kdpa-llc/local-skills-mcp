@@ -47,6 +47,14 @@ test("the manifest and lockfile use the package's executable, identity and relea
   ]);
 });
 
+test("the MCP Registry accepts the package's name and description", () => {
+  const pkg = readPackage("package.json");
+  // The Publish workflow may only use names under the repository's owner.
+  const owner = pkg.repository.url.match(/github\.com\/([^/]+)\//)[1];
+  assert.ok(pkg.mcpName.startsWith(`io.github.${owner}/`), pkg.mcpName);
+  assert.ok(pkg.description.length <= 100, "The registry's limit is 100");
+});
+
 test("manifest previews leave existing files intact and release writes use the prepared version", (t) => {
   const { root, script, source } = packageFixture(t, "generate-server-json.js");
   const output = path.join(root, "server.json");
