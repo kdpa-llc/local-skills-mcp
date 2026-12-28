@@ -100,7 +100,7 @@ the library exports.
 | `npm run test:integration`  | Multiple operations sharing real filesystem fixtures                                              |
 | `npm run test:e2e`          | SDK client and standalone CLI commands against the compiled entry point                           |
 | `npm run test:coverage`     | V8 coverage, including HTML and JSON in `coverage/`                                               |
-| `npm run test:scripts`      | Package metadata, benchmarks, CI evidence, evaluation helpers and Markdown links                  |
+| `npm run test:scripts`      | Package metadata, benchmarks, evaluation helpers and Markdown links                               |
 | `npm run verify:package`    | Build and install a temporary npm tarball, then exercise its CLI, library and guides              |
 | `npm run benchmark:cli`     | Fresh executable startup for help, version and offline validation                                 |
 | `npm run benchmark:catalog` | Synthetic discovery, search and prompt timings                                                    |
