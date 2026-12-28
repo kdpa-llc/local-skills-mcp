@@ -162,10 +162,11 @@ across the name, title and description. Use `--match phrase` to find the
 complete phrase within one field. The MCP tool accepts the same `match` values.
 
 `--list` and `--search` accept `--limit` and `--offset`. Pass `--json` to see
-each match's source directory. `--show` prints just the instructions, or the
-whole skill including its path and source with `--json`. Only run `--show`
-where you want the prompt contents to appear. A misspelled key can return up
-to three suggestions. The server always requires the exact name to load a skill.
+each match's source directory. `--show` prints just the instructions, as an
+agent gets them, or the whole skill including its path and source with `--json`.
+Only run `--show` where you want the prompt contents to appear. A misspelled
+name can return up to three suggestions. The server always requires the exact
+name to load a skill.
 
 ### Browse reference files
 
@@ -236,8 +237,8 @@ announces new and edited skills while a session is open.
   `~/.agents/skills`.
 - Use the installed program, not `npx`. If a server takes over three seconds to
   start, Claude Code connects without the skills.
-- It keeps the first 100 skills of each server. Directories with the highest
-  priority come first. `search_skills` still finds the rest.
+- Claude Code keeps the first 100 skills of each server. Directories with the
+  highest priority come first. `search_skills` still finds the rest.
 - The command uses the `name` in the header, even if the folder is called
   something else.
 - A skill must follow the [Agent Skills format](https://agentskills.io/specification).
@@ -250,7 +251,8 @@ See [native skills](docs/API.md#native-skills) for the details.
 For clients with a prompt menu, add `--prompts` to the server arguments and
 reconnect. Choose a skill by its directory name and optionally supply a
 `task`. The server returns the current instructions and task in a user
-message. This mode works alongside `--compact`. See the
+message. The task goes where the skill has `$ARGUMENTS`, or at the end. This
+mode works alongside `--compact`. See the
 [prompt API](docs/API.md#mcp-prompts).
 
 ### Keep a skill for direct requests

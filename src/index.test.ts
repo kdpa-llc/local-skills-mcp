@@ -1058,6 +1058,25 @@ describe("get_skill name round-trip", () => {
     expect(result.content[0].text).not.toContain("**Title:**");
     expect(result.content[0].text).toContain(`**Path:** ${matching}`);
   });
+
+  it("should fill in the skill's folder for agents other than Claude Code", async () => {
+    const folder = path.join(skillsDir, "with-script");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(
+      path.join(folder, "SKILL.md"),
+      "---\nname: with-script\ndescription: Runs a script.\n---\n\nRun ${CLAUDE_SKILL_DIR}/run.sh $ARGUMENTS\n"
+    );
+
+    server = new LocalSkillsServer([skillsDir]);
+
+    const mockServer = (server as any).server;
+    const result = await mockServer.handlers.get("tools/call")({
+      params: { name: "get_skill", arguments: { skill_name: "with-script" } },
+    });
+
+    expect(result.content[0].text).toMatch(/\nRun .+\/run\.sh \$ARGUMENTS$/);
+    expect(result.content[0].text).toContain(`Run ${folder}/run.sh`);
+  });
 });
 
 describe("parseCliOptions and multi-root directory flags", () => {

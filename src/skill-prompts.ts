@@ -1,7 +1,19 @@
 import type { Server } from "@modelcontextprotocol/server";
 import { invalidParams, menuPage } from "./mcp-catalog.js";
 import { isSkillName } from "./skill-name.js";
+import { instructions } from "./skill-document.js";
 import type { SkillLoader } from "./skill-loader.js";
+
+/** Where Claude Code puts what the user typed. It leaves out `\$ARGUMENTS`,
+ * which only mentions the placeholder. An index, such as `$ARGUMENTS[0]`, asks
+ * for one word of it and stays as it is here. */
+const TASK = /(?<!\\)\$ARGUMENTS\b(?!\[)/g;
+
+function withTask(text: string, task?: string): string {
+  if (!task) return text;
+  const filled = text.replace(TASK, () => task);
+  return filled === text ? `${text}\n\n## Task\n\n${task}` : filled;
+}
 
 /** An opt-in prompt picker for clients that let people select skills directly. */
 export function registerSkillPrompts(
@@ -43,10 +55,7 @@ export function registerSkillPrompts(
     });
     if (!skill.content)
       throw invalidParams(`Prompt "${params.name}" has no instructions`);
-    const task = args.task?.trim();
-    const text = task
-      ? `${skill.content}\n\n## Task\n\n${task}`
-      : skill.content;
+    const text = withTask(instructions(skill), args.task?.trim());
     return {
       description: skill.description,
       messages: [{ role: "user", content: { type: "text", text } }],

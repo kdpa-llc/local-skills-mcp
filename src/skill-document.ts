@@ -1,7 +1,7 @@
 import { MAX_FILE_BYTES, openRegularFile } from "./skill-files.js";
 import { StringDecoder } from "node:string_decoder";
 import YAML from "yaml";
-import type { SkillMetadata } from "./types.js";
+import type { Skill, SkillMetadata } from "./types.js";
 
 const HEADER_CHUNK_BYTES = 4096;
 const MAX_HEADER_BYTES = 64 * 1024;
@@ -140,6 +140,11 @@ export function skillMetadata(
     ...(onRequest && { disableModelInvocation: true }),
   };
 }
+
+/** Claude Code fills in this variable. A shell that does not know it would run
+ * `${CLAUDE_SKILL_DIR}/scripts/x.sh` as `/scripts/x.sh`. */
+export const instructions = ({ content, path }: Skill): string =>
+  content.replaceAll("${CLAUDE_SKILL_DIR}", () => path);
 
 export async function readSkillText(filePath: string): Promise<string> {
   const { handle: file, stat } = await openRegularFile(filePath);

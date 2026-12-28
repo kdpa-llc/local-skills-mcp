@@ -134,9 +134,9 @@ export async function runCli(
         }
       } else if (options.show) {
         const skill = await loader.loadSkill(requireSkillName(options.show));
-        console.log(
-          options.json ? JSON.stringify(skill, null, 2) : skill.content
-        );
+        const { instructions } = await import("./skill-document.js");
+        if (options.json) print(JSON.stringify(skill, null, 2));
+        else console.log(instructions(skill));
       } else {
         const page = await loader.searchSkillsPage(
           options.search,
