@@ -122,7 +122,8 @@ describe.concurrent("compiled CLI", () => {
     const run = spawnSync(process.execPath, [cli, ...flags, "--watch"], {
       cwd: root,
       env: getDefaultEnvironment(),
-      input: input.join("\n") + "\n",
+      // A script can also leave out the last line break.
+      input: input.join("\n"),
       encoding: "utf8",
       timeout: 5000,
     });

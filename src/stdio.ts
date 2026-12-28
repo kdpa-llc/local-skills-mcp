@@ -5,9 +5,10 @@ import type { Readable, Writable } from "node:stream";
 const ANSWER_TIMEOUT_MS = 10_000;
 
 /**
- * Answers the requests that are still running when the input ends. The SDK
- * drops them, so a script that writes its requests and closes the pipe would
- * get no reply. Any other reason to close still takes effect at once.
+ * Answers the requests that are still running when the input ends, and a last
+ * one without a line break. The SDK drops them, so a script that writes its
+ * requests and closes the pipe would get no reply. Any other reason to close
+ * still takes effect at once.
  */
 export class StdioTransport extends StdioServerTransport {
   private unanswered = new Set<RequestId>();
@@ -21,6 +22,7 @@ export class StdioTransport extends StdioServerTransport {
     super(input, output);
     const close = this._onstdinclose;
     this._onstdinclose = () => {
+      this._ondata(Buffer.from("\n"));
       if (!this.unanswered.size) return close();
       this.waiting.push(close);
       // Only a request that is still running keeps the process alive.
