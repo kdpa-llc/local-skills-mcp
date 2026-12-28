@@ -16,6 +16,10 @@ export interface SkillDocument {
   onRequest: boolean;
 }
 
+/** Report mistakes, but do not print warnings about odd values. */
+const parseYaml = (yaml: string): unknown =>
+  YAML.parse(yaml, { logLevel: "error" });
+
 /** A field with its value, including indented lines that continue it. */
 const FIELD = /^([\w-]+):[ \t]+(\S.*(?:(?:\r?\n[ \t]*)*\r?\n[ \t]+\S.*)*)$/gm;
 
@@ -29,11 +33,11 @@ const QUOTED = /^(["'])(?!(?:(?!\s\1).)*\S\1[\s,.;:!?)])(.*)\1$/;
 function parseHeader(yaml: string): { parsed: unknown; unquoted: string[] } {
   const unquoted: string[] = [];
   try {
-    return { parsed: YAML.parse(yaml), unquoted };
+    return { parsed: parseYaml(yaml), unquoted };
   } catch (error) {
     const quoted = yaml.replace(FIELD, (field, key: string, value: string) => {
       try {
-        YAML.parse(field);
+        parseYaml(field);
         return field;
       } catch {
         unquoted.push(key);
@@ -43,7 +47,7 @@ function parseHeader(yaml: string): { parsed: unknown; unquoted: string[] } {
       }
     });
     try {
-      return { parsed: YAML.parse(quoted), unquoted };
+      return { parsed: parseYaml(quoted), unquoted };
     } catch {
       throw error;
     }

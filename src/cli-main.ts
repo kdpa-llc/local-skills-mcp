@@ -9,6 +9,15 @@ import {
 import { formatFileList, formatSearchPage, pageDetails } from "./pagination.js";
 import { requireSkillName } from "./skill-name.js";
 
+/** A skill could otherwise hide, change or reorder text in the terminal. */
+function print(text: string, write = console.log) {
+  const visible = text.replace(
+    /(?![\n\t])[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+  write(visible);
+}
+
 /** Keep raw file text free of an extra newline. A short-lived reader such as
  * head can close its pipe before all of the selected bytes have been written. */
 function writeText(stream: Writable, text: string): Promise<boolean> {
@@ -71,7 +80,7 @@ export async function runCli(
     if (options.check) {
       const { checkSkills, formatCheck } = await import("./skill-check.js");
       const report = await checkSkills(directories, options, optionalRoots);
-      console.log(
+      print(
         options.json ? JSON.stringify(report, null, 2) : formatCheck(report)
       );
       process.exitCode = report.valid ? 0 : 1;
@@ -94,7 +103,7 @@ export async function runCli(
           options.limit,
           options.offset
         );
-        console.log(
+        print(
           options.json
             ? JSON.stringify(
                 { files: page.results, ...pageDetails(page) },
@@ -115,7 +124,7 @@ export async function runCli(
           }
         );
         if (options.json) {
-          console.log(JSON.stringify({ ...details, content }, null, 2));
+          print(JSON.stringify({ ...details, content }, null, 2));
         } else {
           const written = await writeText(fileOutput, content);
           if (written && details.next_offset !== undefined)
@@ -135,7 +144,7 @@ export async function runCli(
           options.offset,
           options.match
         );
-        console.log(
+        print(
           options.json
             ? JSON.stringify(
                 { skills: page.results, ...pageDetails(page) },
@@ -152,7 +161,10 @@ export async function runCli(
       await new LocalSkillsServer(directories, options).run();
     }
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    print(
+      error instanceof Error ? error.message : String(error),
+      console.error
+    );
     if (!parsed) console.error("Run local-skills-mcp --help for usage.");
     process.exitCode = 1;
   }

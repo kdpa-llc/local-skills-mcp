@@ -114,12 +114,17 @@ export async function checkSkills(
   };
 }
 
+/** Indent every line, so that text from a skill never looks like a new row. */
+const message = (label: string, text: string) =>
+  `${label}: ${text.trimEnd().replace(/\n(?!\n)/g, "\n    ")}`;
+
 /** Keep prompt bodies out of both the terminal output and the JSON report. */
 export function formatCheck(report: CatalogCheck): string {
   const output = ["Skill directories (lowest to highest priority)"];
   for (const dir of report.directories) output.push(`  ${dir}`);
-  for (const error of report.errors) output.push(`Error: ${error}`);
-  for (const warning of report.warnings) output.push(`Warning: ${warning}`);
+  for (const error of report.errors) output.push(message("Error", error));
+  for (const warning of report.warnings)
+    output.push(message("Warning", warning));
   let invalid = 0;
   let warnings = report.warnings.length;
   for (const skill of report.skills) {
@@ -129,8 +134,9 @@ export function formatCheck(report: CatalogCheck): string {
       `${skill.valid ? "OK" : "INVALID"}  ${skill.name}  ${skill.path}`
     );
     for (const other of skill.shadowed) output.push(`  Overrides ${other}`);
-    for (const error of skill.errors) output.push(`  Error: ${error}`);
-    for (const warning of skill.warnings) output.push(`  Warning: ${warning}`);
+    for (const error of skill.errors) output.push(message("  Error", error));
+    for (const warning of skill.warnings)
+      output.push(message("  Warning", warning));
   }
   output.push(
     `Checked ${report.skills.length} skills. Invalid skills: ${invalid}. Warnings: ${warnings}. Discovery errors: ${report.errors.length}.`
