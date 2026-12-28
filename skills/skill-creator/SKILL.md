@@ -282,7 +282,7 @@ the resulting prompt locally with `--only-dir ./skills --show my-skill`.
 1. **validate_skill** (always available, no external dependencies)
    - Checks required frontmatter and formatting rules.
    - Reports:
-     - **Errors**: invalid/missing `SKILL.md`, invalid `name`, invalid `description`.
+     - **Errors**: invalid/missing `SKILL.md`, invalid `name`, invalid `description`, a value that needs quotes.
      - **Warnings**: weak descriptions, missing `Use when` trigger phrase, a `name` that differs from its directory, keys outside the Agent Skills format, empty body content.
 
 2. **evaluate_skill** (optional, requires external setup)

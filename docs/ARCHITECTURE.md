@@ -86,8 +86,9 @@ sequenceDiagram
 ```
 
 With `--prompts` a client can also call `prompts/list`, which pages through
-every skill, including those only a person may start. `prompts/get` loads the current skill
-and appends an optional task. Both operations respect root precedence.
+every skill, including those only a person may start. `prompts/get` loads the
+current skill and fills in the optional task. Both operations respect root
+precedence.
 
 With `--resources`, `resources/list` returns the same pages as an unfiltered
 search. Resource URIs
@@ -194,12 +195,11 @@ whole search starts again. With `all`, one more run first counts every term.
 The scorer does not retain query strings or results. `all` and `phrase` filter
 the same ranked results before paging.
 
-The header reader decodes UTF-8 in 4 KiB chunks, stopping at a complete closing
-delimiter or EOF. It accepts CRLF and an optional BOM. A limit of 64 KiB bounds
-header parsing. Search needs only metadata. Validation continues until it
-finds non-whitespace body text or reaches EOF. Full prompt loads reuse the size
-from the open file handle for documents up to 256 KiB. Larger skill documents
-use Node's chunked file reader.
+The header reader decodes UTF-8 in 4 KiB chunks. It stops after the first line
+of the instructions, which describes a skill without a `description`. It accepts
+CRLF and an optional BOM. A limit of 64 KiB bounds header parsing. Full prompt
+loads reuse the size from the open file handle for documents up to 256 KiB.
+Larger skill documents use Node's chunked file reader.
 
 Run `npm run benchmark:catalog` to measure discovery, first-page browsing,
 fresh and repeated keyword search, single loads and batched lookups. See the

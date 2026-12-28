@@ -55,8 +55,9 @@ Otherwise the order below goes from lowest to highest priority.
 The last occurrence of a repeated path wins. A directory containing a regular
 `SKILL.md` is a leaf. Its directory name is the lookup key. Later matches
 replace the entire skill, including metadata and references. A different YAML
-`name` is a display title. Use `--check --json` to inspect winning paths,
-overridden copies and authoring errors.
+`name` is a display title. It also finds the skill if no directory has that
+name. Use `--check --json` to inspect winning paths, overridden copies and
+authoring errors.
 
 Recursion is opt-in. `--recursive` scans up to eight group levels by default.
 `--max-depth` and `--include-hidden .system` also enable recursion. The latter
@@ -69,7 +70,7 @@ visit to each real group path per root so symlink cycles terminate.
   one in a single step. Later roots can override an already known skill.
 - Search and full tool listings reuse parsed metadata while the path, source
   and file revision remain unchanged. Failed reads can be retried. Header reads
-  stop at the YAML delimiter with a 64 KiB limit.
+  stop after the first line of the instructions. A header can have 64 KiB.
 - `get_skill` always reads the current prompt. Flat lookups recheck the
   priority roots from last to first and batch simultaneous names. They index
   directory entries by root revision and probe only the chosen manifests.
@@ -103,7 +104,7 @@ present. With `--no-eval` it hides the tool and rejects direct evaluation calls.
 
 ## Verify a change
 
-Use Node.js 22 or 24 and npm 11. From the checkout, install dependencies once
+Use Node.js 22, 24 or 26 and npm 11. From the checkout, install dependencies once
 and build before running the compiled entry point.
 
 ```bash
