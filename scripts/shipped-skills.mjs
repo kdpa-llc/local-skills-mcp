@@ -238,18 +238,15 @@ export function parseResult(stdout, context) {
   throw new Error(`${context} produced no JSON result object`);
 }
 
-// Runs a command, and ends it with everything it has started as soon as its
-// input closes. Ctrl-C closes it too, so that no paid session goes on. Two
-// seconds later, it kills what ignored the first signal.
-const untilInputCloses = `
-exec 3<&0
-{ read -r line <&3; trap '' TERM; kill 0; sleep 2; kill -KILL 0; } >/dev/null 2>&1 &
-exec "$@" 3<&- </dev/null`;
+// Ctrl-C closes the input too, so that no paid session goes on.
+const untilInputCloses = fileURLToPath(
+  new URL("./until-input-closes.sh", import.meta.url)
+);
 
 function runPython({ cwd, moduleName, args, context }) {
   return new Promise((resolve, reject) => {
     const command = ["python3", "-m", moduleName, ...args];
-    const child = spawn("/bin/sh", ["-c", untilInputCloses, "sh", ...command], {
+    const child = spawn("/bin/sh", [untilInputCloses, ...command], {
       cwd,
       env: { ...process.env, PYTHONPATH: runnerPath },
       detached: true,
