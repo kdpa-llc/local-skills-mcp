@@ -333,7 +333,8 @@ MCP server (default when no command is selected):
                       this many characters (default ${DEFAULT_MENU_CHARS}, minimum 1000)
   --prompts           Offer skills in MCP prompt menus (env: LOCAL_SKILLS_PROMPTS=1)
   --resources         Offer skill documents and reference links (env: LOCAL_SKILLS_RESOURCES=1)
-  --native-skills     Let clients such as Claude Code load skills as their own
+  --native-skills     Let clients such as Claude Code load skills as their own.
+                      With --check, report the skills that they would refuse
                       (env: LOCAL_SKILLS_NATIVE_SKILLS=1)
   --watch             Notify clients of menu changes (env: LOCAL_SKILLS_WATCH=1)
   --watch-interval <ms>

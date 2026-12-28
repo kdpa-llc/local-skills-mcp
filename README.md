@@ -142,9 +142,9 @@ All skill tools use the **directory name**. The `name` in the header can be
 different, such as a title. The tools accept it too, as long as no directory has
 that name.
 
-Skills written for Claude Code work as they are. If `name` or `description` is
-missing, the server uses the directory name and the first line of the
-instructions. It also reads a value that lacks the quotes YAML asks for, such as
+Skills written for Claude Code work without changes. If `name` or `description`
+is missing, the server uses the directory name and the first line of the
+instructions. It also reads a value that lacks the quotes YAML requires, such as
 `Use when: a build fails`. Other clients refuse such a skill, so check your
 skills before you share them:
 
@@ -235,7 +235,7 @@ claude mcp add --scope user team -- local-skills-mcp --native-skills --compact -
 Type `/team:release-notes` to run a skill, or let Claude pick one that fits. The
 part before the colon is the name you gave the server. `--compact` avoids
 listing every skill a second time in the tool description. `--watch` announces
-new and edited skills while a session is open.
+new skills and changes to a `SKILL.md` while a session is open.
 
 - Claude Code already loads `~/.claude/skills` and the project's
   `.claude/skills`. `--only-dir` leaves them out, so they do not show up twice.
@@ -301,8 +301,9 @@ The server considers roots in this order, from lowest to highest priority.
 
 Several agents share the skills in
 [`~/.agents/skills`](https://agentskills.io/client-implementation/adding-skills-support).
-The server leaves that folder out, so that such an agent does not see them twice.
-Add `--dir ~/.agents/skills` to include it. The server expands the `~` itself.
+The server does not scan that folder by default, because these agents would then
+see the same skills twice. Add `--dir ~/.agents/skills` to include it. The server
+expands the `~` itself.
 
 `--check` shows the effective files and any copies they override. It also points
 out a folder that is a skill itself, or that needs `--recursive`. Add `--json`

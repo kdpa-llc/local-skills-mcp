@@ -396,11 +396,12 @@ the tools capability is advertised. No prompt body is loaded during listing.
   one optional string argument, `task`. Pass `nextCursor` back as `cursor`
   until it is absent. Unreadable or malformed headers are skipped. They are
   still discoverable with `search_skills`.
-- `prompts/get` accepts the directory name, resolves the current winning copy
-  and returns one text message with role `user`. A nonblank task replaces every
-  `$ARGUMENTS` in the instructions, as in Claude Code. If there is none, the task
-  is appended under a `## Task` heading. The server adds no file contents, and
-  the skill's folder path only where the instructions have `${CLAUDE_SKILL_DIR}`.
+- `prompts/get` accepts the same names as `get_skill`, resolves the current
+  winning copy and returns one text message with role `user`. A nonblank task
+  replaces every `$ARGUMENTS` in the instructions, as in Claude Code. If there is
+  none, the task is appended under a `## Task` heading. The server adds no file
+  contents, and the skill's folder path only where the instructions have
+  `${CLAUDE_SKILL_DIR}`.
 
 ```json
 {
@@ -493,7 +494,7 @@ skill that a client would refuse:
 - its `SKILL.md` is not valid UTF-8
 - it has more than 512 files, more than 1,024 files, folders and links, or more
   than 16 MiB in total
-- one of its files cannot be read, also after two more attempts
+- one of its files cannot be read, even after two more attempts
 
 The server writes the reason to stderr once, and `skills/get` returns it. The
 other tools still offer the skill. `--check --native-skills` adds the same
@@ -554,7 +555,7 @@ console.log(skill.title, skill.content);
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
 | `discoverSkills(prefix?)`                              | Sorted directory keys, optionally restricted to a case-insensitive prefix                   |
 | `loadSkill(name)`                                      | `Skill` with `name`, `title`, `description`, `content`, `path`, `source`, `compatibility?`  |
-| `getSkillMetadata(name)`                               | YAML `name`, `description` and `source`, without the body                                   |
+| `getSkillMetadata(name)`                               | `name` from the header, `description` and `source`, without the body                        |
 | `getSkillLocation(name)`                               | Discovered `path` and `source`, without parsing the file                                    |
 | `listSkillSummaries()`                                 | Sorted `SkillSummary[]` with directory name, title, full single-line description and source |
 | `listSkillDescriptions()`                              | One line per skill with up to 1024 characters of its description                            |
