@@ -355,19 +355,19 @@ Loading is more tolerant, so that skills written for Claude Code work here too.
 ### evaluate_skill
 
 This optional tool starts an external evaluation. It requires macOS or Linux, a
-source checkout with the skill-creator submodule, Python, an authenticated
-Claude CLI and an evaluation set. The npm tarball does not ship the Python
-runner, so `tools/list` leaves the tool out there. Use
+source checkout with the skill-creator submodule, Python 3.10 or newer, an
+authenticated Claude CLI and an evaluation set. The npm tarball does not ship
+the Python runner, so `tools/list` leaves the tool out there. Use
 `git submodule update --init vendor/anthropic-skills` in a source checkout to
 obtain it.
 
 Evaluation can send prompts and skill data to a provider and incur usage
 charges. To remove the tool and reject even direct calls, start the server
-with `--no-eval` or `LOCAL_SKILLS_NO_EVAL=1`. The server checks for the runner and
-input files before starting any subprocesses. Each evaluation runs in an empty
-temporary project. If the request is cancelled or the server stops, the
-evaluation ends with every Claude session it has started. Requests already sent
-to a provider cannot be recalled.
+with `--no-eval` or `LOCAL_SKILLS_NO_EVAL=1`. The server checks the runner, the
+skill and the questions before starting any subprocesses. Each evaluation runs
+in an empty temporary project. If the request is cancelled, the client closes the
+connection or the server stops, the evaluation ends with every Claude session it
+has started. Requests already sent to a provider cannot be recalled.
 
 | Argument               | Type and default                                                       |
 | ---------------------- | ---------------------------------------------------------------------- |
@@ -392,6 +392,19 @@ When `eval_set_path` is absent the runner checks these paths in order.
 <skill-dir>/evals/eval_set.json
 <package-root>/evals/<skill_name>.json
 ```
+
+The file is a list of questions that should or should not lead to the skill.
+
+```json
+[
+  { "query": "Write the release notes for 2.1", "should_trigger": true },
+  { "query": "Translate this page", "should_trigger": false }
+]
+```
+
+The answer is the JSON result of the runner. The runner counts a session that
+fails as one that did not use the skill. If no session used it, the answer starts
+with `warnings`, because a Claude CLI that is signed out gives the same scores.
 
 ## MCP prompts
 
