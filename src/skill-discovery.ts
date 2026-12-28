@@ -159,7 +159,9 @@ export async function scanSkills(
         depth === 0 &&
         (error as NodeJS.ErrnoException).code !== "ENOENT"
       ) {
-        console.error(`Error reading directory ${root}:`, error);
+        console.error(
+          `Error reading directory ${root}: ${(error as Error).message}`
+        );
       }
       return;
     }
