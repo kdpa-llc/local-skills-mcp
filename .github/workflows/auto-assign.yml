@@ -10,8 +10,10 @@ permissions:
 
 jobs:
   assign-reviewers:
-    # Skip draft PRs and WIP PRs
+    # Skip draft PRs and WIP PRs. A pull request from a fork gets a token that
+    # cannot add reviewers.
     if: |
+      github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.draft == false &&
       !contains(github.event.pull_request.title, 'WIP') &&
       !contains(github.event.pull_request.title, '[WIP]')
