@@ -306,9 +306,9 @@ see the same skills twice. Add `--dir ~/.agents/skills` to include it. The serve
 expands the `~` itself.
 
 `--check` shows the effective files and any copies they override. It also points
-out a folder that is a skill itself, or that needs `--recursive`. Add `--json`
-for a machine-readable report. The check exits with status 1 for invalid active
-skills, discovery errors or an empty catalog. Warnings are advisory.
+out broken links, and a folder that is a skill itself or needs `--recursive`. Add
+`--json` for a machine-readable report. The check exits with status 1 for invalid
+active skills, discovery errors or an empty catalog. Warnings are advisory.
 
 | CLI flag                  | Environment variable           | Effect                                                                                                |
 | ------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------- |

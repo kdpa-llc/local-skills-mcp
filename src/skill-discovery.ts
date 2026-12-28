@@ -38,14 +38,29 @@ export function fileRevision(stat: BigIntStats): string {
 }
 
 /** Only a disk that ignores case finds a skill in "skill.md". */
-async function reportMisnamed(dir: string, observer: ScanObserver) {
-  const files = await fs.readdir(dir).catch(() => []);
-  const name = files.find((file) => /^skill\.md$/i.test(file));
-  if (name)
-    observer.error(
-      path.join(dir, name),
-      new Error("Rename this file to SKILL.md")
-    );
+const MAIN_FILE = /^skill\.md$/i;
+
+/** Explain why a folder that should hold a skill has no SKILL.md. */
+async function reportMissing(dir: string, observer: ScanObserver) {
+  let entry = dir;
+  try {
+    const files = await fs.readdir(dir);
+    const name = files.includes("SKILL.md")
+      ? "SKILL.md"
+      : files.find((file) => MAIN_FILE.test(file));
+    if (!name) return;
+    entry = path.join(dir, name);
+    await fs.stat(entry);
+    if (name !== "SKILL.md")
+      observer.error(entry, new Error("Rename this file to SKILL.md"));
+  } catch (error) {
+    // The folder around this entry does list it.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      observer.error(
+        entry,
+        new Error("The target of this link does not exist")
+      );
+  }
 }
 
 async function skillRevision(
@@ -66,7 +81,7 @@ async function skillRevision(
     const err = error as NodeJS.ErrnoException;
     if (err.code !== "ENOENT" && err.code !== "ENOTDIR")
       observer?.error(path.join(dir, "SKILL.md"), err);
-    else if (observer) await reportMisnamed(dir, observer);
+    else if (observer) await reportMissing(dir, observer);
     return;
   }
 }
@@ -170,6 +185,8 @@ export async function scanSkills(
       .filter(
         (entry) =>
           (entry.isDirectory() || entry.isSymbolicLink()) &&
+          // The parent already looked for this file.
+          !MAIN_FILE.test(entry.name) &&
           (!options.recursive ||
             !entry.name.startsWith(".") ||
             hidden.has(entry.name))
