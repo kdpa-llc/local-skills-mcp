@@ -81,6 +81,28 @@ const VALUE_FLAGS = new Set([
   "--menu-chars",
   "--include-hidden",
 ]);
+/** Options without a value. */
+const SWITCHES = new Map(
+  Object.entries({
+    "--check": "check",
+    "--list": "list",
+    "--json": "json",
+    "--no-default-dirs": "noDefaultDirs",
+    "--no-builtins": "noBuiltins",
+    "--project-dirs": "projectDirs",
+    "--recursive": "recursive",
+    "--compact": "compact",
+    "--prompts": "prompts",
+    "--resources": "resources",
+    "--native-skills": "nativeSkills",
+    "--watch": "watch",
+    "--no-eval": "noEval",
+    "--version": "version",
+    "-v": "version",
+    "--help": "help",
+    "-h": "help",
+  } as const)
+);
 
 const PROJECT_SKILL_SUBDIRS = [
   path.join(".claude", "skills"),
@@ -216,38 +238,10 @@ export function parseCliOptions(
           options.recursive = true;
         }
       }
-    } else if (arg === "--no-default-dirs") {
-      options.noDefaultDirs = true;
-    } else if (arg === "--no-builtins") {
-      options.noBuiltins = true;
-    } else if (arg === "--project-dirs") {
-      options.projectDirs = true;
-    } else if (arg === "--recursive") {
-      options.recursive = true;
-    } else if (arg === "--compact") {
-      options.compact = true;
-    } else if (arg === "--watch") {
-      options.watch = true;
-    } else if (arg === "--resources") {
-      options.resources = true;
-    } else if (arg === "--native-skills") {
-      options.nativeSkills = true;
-    } else if (arg === "--prompts") {
-      options.prompts = true;
-    } else if (arg === "--no-eval") {
-      options.noEval = true;
-    } else if (arg === "--check") {
-      options.check = true;
-    } else if (arg === "--list") {
-      options.list = true;
-    } else if (arg === "--json") {
-      options.json = true;
-    } else if (arg === "--version" || arg === "-v") {
-      options.version = true;
-    } else if (arg === "--help" || arg === "-h") {
-      options.help = true;
     } else {
-      throw new Error(`Unknown option: ${arg}`);
+      const name = SWITCHES.get(arg);
+      if (!name) throw new Error(`Unknown option: ${arg}`);
+      options[name] = true;
     }
   }
 
@@ -411,9 +405,7 @@ export function resolveDirectories(options: SkillsDirectoryOptions) {
 
   // 4. Legacy single SKILLS_DIR environment variable
   if (env.SKILLS_DIR?.trim()) {
-    directories.push(
-      path.resolve(cwd, expandHomeDir(env.SKILLS_DIR.trim(), home))
-    );
+    directories.push(resolveDir(env.SKILLS_DIR.trim()));
   }
 
   // 5. Optional project roots relative to cwd (skipped when cwd === homedir)

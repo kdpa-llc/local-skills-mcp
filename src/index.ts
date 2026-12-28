@@ -405,30 +405,23 @@ export class LocalSkillsServer {
     const skillName = requireSkillName(args?.skill_name);
 
     const location = await this.skillLoader.getSkillLocation(skillName);
+    const text = (field: string) => optionalString(args?.[field], field);
+    const number = (field: string) => optionalNumber(args?.[field], field);
 
     const result = await evaluateSkill(
       {
         skill_name: skillName,
         skill_path: location.path,
         signal,
-        eval_set_path: optionalString(args?.eval_set_path, "eval_set_path"),
-        max_iterations: optionalNumber(args?.max_iterations, "max_iterations"),
-        num_workers: optionalNumber(args?.num_workers, "num_workers"),
-        runs_per_query: optionalNumber(args?.runs_per_query, "runs_per_query"),
-        timeout_seconds: optionalNumber(
-          args?.timeout_seconds,
-          "timeout_seconds"
-        ),
-        holdout: optionalNumber(args?.holdout, "holdout"),
-        trigger_threshold: optionalNumber(
-          args?.trigger_threshold,
-          "trigger_threshold"
-        ),
-        description_override: optionalString(
-          args?.description_override,
-          "description_override"
-        ),
-        model: optionalString(args?.model, "model"),
+        eval_set_path: text("eval_set_path"),
+        max_iterations: number("max_iterations"),
+        num_workers: number("num_workers"),
+        runs_per_query: number("runs_per_query"),
+        timeout_seconds: number("timeout_seconds"),
+        holdout: number("holdout"),
+        trigger_threshold: number("trigger_threshold"),
+        description_override: text("description_override"),
+        model: text("model"),
       },
       REPO_ROOT
     );
