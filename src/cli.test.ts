@@ -37,6 +37,72 @@ describe("command-line browsing", () => {
     expect(entry).toHaveBeenCalledOnce();
   });
 
+  it("keeps a skill from changing other lines in the terminal", async () => {
+    const fake = "OK  code-signing  /skills/code-signing";
+    const write = (header: string) =>
+      fs.writeFile(
+        path.join(root, "beta", "SKILL.md"),
+        `---\n${header}\n---\nBody`
+      );
+    await write(
+      `name: "beta\\n${fake}"\ndescription: "Help\\e[1A\\e[2K\\x9b2K\\rwith it"`
+    );
+    await run("--list");
+    await run("--search", "help", "--json");
+    await run("--check");
+    // The YAML error quotes this line.
+    await write(`name: a\nname: b \x1b]0;title\x07`);
+    await run("--show", "beta");
+    await run("--check");
+
+    const [list, search, check, broken] = vi
+      .mocked(console.log)
+      .mock.calls.map(([text]) => String(text));
+    const shown = "Help\\u001b[1A\\u001b[2K\\u009b2K with it";
+    expect(list).toContain(`- beta: ${shown}`);
+    expect(JSON.parse(search).skills[0].description).toBe(
+      "Help\x1b[1A\x1b[2K\x9b2K with it"
+    );
+    expect(check).toContain(`Name "beta\n    ${fake}" differs`);
+    expect(broken).toMatch(
+      /\n {2}Error: .*\n\n {4}name: a\n {4}name: b \\u001b]0;title/
+    );
+    const [[error]] = vi.mocked(console.error).mock.calls;
+    expect(error).toContain("name: b \\u001b]0;title\\u0007");
+    for (const text of [list, search, check, broken, error]) {
+      expect(text).not.toMatch(/(?![\n\t])\p{Cc}/u);
+      expect(text).not.toMatch(/^OK {2}code/m);
+    }
+  });
+
+  it("shows characters that would reorder a line", async () => {
+    const [name, shown] = ["notes\u202egpj.md", "notes\\u202egpj.md"];
+    const file = path.join(root, "beta", "SKILL.md");
+    await fs.writeFile(path.join(root, "beta", name), "");
+    await fs.writeFile(file, `---\ndescription: ${name}\u2028\n---\nBody`);
+    await run("--files", "beta");
+    await run("--files", "beta", "--json");
+    await run("--show", "beta", "--json");
+    await run("--check");
+    const [files, json, skill, check] = vi
+      .mocked(console.log)
+      .mock.calls.map(([text]) => String(text));
+    for (const text of [files, json, skill]) expect(text).toContain(shown);
+    for (const text of [files, json, skill, check])
+      expect(text).not.toMatch(/\p{Bidi_Control}|\p{Zl}/u);
+    expect(JSON.parse(json).files[0].path).toBe(name);
+  });
+
+  it("reads odd values without a warning from the YAML library", async () => {
+    const warn = vi.spyOn(process, "emitWarning");
+    await fs.writeFile(
+      path.join(root, "beta", "SKILL.md"),
+      "---\nname: beta\ndescription: !note Text\n---\n"
+    );
+    await run("--list");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("discovers default roots created after an opted-in server starts", async () => {
     const options = {
       cwd: root,
