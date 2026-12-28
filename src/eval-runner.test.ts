@@ -271,12 +271,12 @@ describe.runIf(posix)("an evaluation", () => {
 
   it("needs Python and Claude", async () => {
     fs.rmSync(at("bin"), { recursive: true });
+    // Leave out /bin, which has a real Python on Linux.
     vi.stubEnv("PATH", at("bin"));
     await expect(evaluate("echo {}")).rejects.toThrow(
       "Missing requirements: Python 3.10 or newer (python3 or python), Claude CLI (claude)"
     );
     install("python");
-    vi.stubEnv("PATH", `${at("bin")}:/bin`);
     await expect(evaluate("echo {}")).rejects.toThrow(
       /requirements: Claude CLI \(claude\)$/
     );
