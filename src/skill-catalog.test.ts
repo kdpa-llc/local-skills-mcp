@@ -607,6 +607,23 @@ describe("skill catalog", () => {
     await expect(loader.loadSkill("a-b-skill")).rejects.toThrow("Available");
   });
 
+  it("names the closest skills when there are too many to list", async () => {
+    for (let i = 10; i < 34; i++) await write(`a${i}`);
+    await write("code-review", "Looks for mistakes");
+    await write("review-all", "Asks\ndisable-model-invocation: true");
+    await expect(loader.loadSkill("review-code")).rejects.toThrow(
+      /not found\. Available skills: a10, .*, a33, code-review$/
+    );
+
+    await write("notes", "Writes a review");
+    await expect(loader.loadSkill("review-code")).rejects.toThrow(
+      'Skill "review-code" not found. Closest matches: code-review, notes'
+    );
+    await expect(loader.loadSkill("something-else")).rejects.toThrow(
+      /not found\. Available skills: a10, .*, a33, code-review \(and 1 more\)$/
+    );
+  });
+
   it("finds a skill by the name in its header, after all directory names", async () => {
     await write("hf-cli", "Hub", first, "hugging-face-cli");
     await write("reviewer", "Reviews", first, "Code Reviewer");

@@ -193,9 +193,11 @@ the skill's folder path, as Claude Code does.
 Read template.md for the section headings.
 ```
 
-Missing keys can return up to three close directory names. The server checks
-case, spaces, hyphens, underscores and simple typing mistakes. It never loads
-a suggested skill automatically. Retry with the exact directory name.
+Missing keys can return up to three close skill names. The server checks case,
+spaces, hyphens, underscores and simple typing mistakes. Without a close name,
+the answer lists all skills. If there are more than 25, it lists the five best
+search results for the key, or the first 25 names if nothing matches. The server
+never loads a suggested skill automatically. Retry with the exact name.
 
 In default mode, the tool description includes the current names and up to
 1024 characters of each skill's description. If all of that is longer than 16000

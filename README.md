@@ -183,9 +183,9 @@ to find the complete phrase within one field. The MCP tool accepts the same
 `--list` and `--search` accept `--limit` and `--offset`. Pass `--json` to see
 each match's source directory. `--show` prints just the instructions, as an
 agent gets them, or the whole skill including its path and source with `--json`.
-Only run `--show` where you want the prompt contents to appear. A misspelled
-name can return up to three suggestions. The server always requires the exact
-name to load a skill.
+Only run `--show` where you want the prompt contents to appear. After a wrong
+name, it suggests the closest ones. The server always requires the exact name to
+load a skill.
 
 ### Browse reference files
 
