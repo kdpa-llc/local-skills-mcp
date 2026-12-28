@@ -4,6 +4,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { matchMode, type SkillMatchMode } from "./skill-search.js";
 import { DEFAULT_WATCH_INTERVAL_MS, watchInterval } from "./catalog-watch.js";
+import { MAX_FILE_BYTES, MIN_PAGE_BYTES } from "./skill-files.js";
 import { DEFAULT_MENU_CHARS, menuSize } from "./skill-menu.js";
 
 export interface ResolvedCliOptions {
@@ -163,7 +164,8 @@ export function parseCliOptions(
     if (VALUE_FLAGS.has(flag)) {
       const inline = arg !== flag;
       const value = (inline ? arg.slice(flag.length + 1) : argv[++i])?.trim();
-      if (!value || (!inline && value.startsWith("-"))) {
+      // Another option is not a value, but "-1" deserves a better message.
+      if (!value || (!inline && /^-(?!\d)/.test(value))) {
         throw new Error(`Missing value for ${flag}`);
       }
       if (flag === "--dir" || flag === "--only-dir") {
@@ -199,6 +201,10 @@ export function parseCliOptions(
         } else if (flag === "--offset") {
           options.offset = n;
         } else if (flag === "--max-bytes") {
+          if (n < MIN_PAGE_BYTES || n > MAX_FILE_BYTES)
+            throw new Error(
+              `--max-bytes must be from ${MIN_PAGE_BYTES} to ${MAX_FILE_BYTES}`
+            );
           options.maxBytes = n;
         } else if (flag === "--menu-chars") {
           options.menuChars = menuSize(n);
@@ -296,9 +302,9 @@ Offline commands (choose one):
   --show <name>       Print skill instructions or the file selected with --path
   --files <name>      List one folder of a skill (default: the skill root)
   --path <relative>   Choose a directory for --files or a file for --show
-  --limit <n>         Results per list or search page (default 50, maximum 200)
+  --limit <n>         Skills or files per page (default 50, maximum 200)
   --offset <n>        Skip n results, or n bytes for --show with --path
-  --max-bytes <n>     Read a page of UTF-8 text (4 to 262144 bytes)
+  --max-bytes <n>     Read a page of UTF-8 text (${MIN_PAGE_BYTES} to ${MAX_FILE_BYTES} bytes)
   --file-version <id> Reject changes since a previous file page
   --check             Validate the active skills and report overrides
   --json              Print the selected command's result as JSON

@@ -439,6 +439,8 @@ describe("isolated directories and argument checks", () => {
     [["--show=example", "--offset=0"], "--offset requires --list"],
     [["--files=a", "--show=b"], "Choose one"],
     [["--files=a", "--max-bytes=40"], "require --show with --path"],
+    [["--show=a", "--path=a", "--max-bytes=3"], "from 4 to 262144"],
+    [["--show=a", "--path=a", "--max-bytes=262145"], "from 4 to 262144"],
     [["--show=a", "--file-version=v"], "require --show with --path"],
     [["--list", "--path=docs"], "--path requires --files or --show"],
     [["--show=a", "--path=a", "--path=b"], "Repeated option"],

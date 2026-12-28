@@ -281,6 +281,7 @@ describe("command-line argument safety", () => {
   it.each([
     [["--dir", "--compact"], "Missing value for --dir"],
     [["--max-depth=-1"], "non-negative integer"],
+    [["--max-depth", "-1"], "--max-depth must be a non-negative integer"],
     [["--max-depth", "1.5"], "non-negative integer"],
     [["--max-depth=9007199254740993"], "non-negative integer"],
     [["--include-hidden", "plain"], "hidden directory name"],
