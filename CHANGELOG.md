@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## 1.2.0 (2026-12-28)
+
+- feat: better search, offline browsing, live menus and a menu that fits (#126) ([91cb406](https://github.com/kdpa-llc/local-skills-mcp/commit/91cb406)), closes [#126](https://github.com/kdpa-llc/local-skills-mcp/issues/126)
+- chore(deps): clear all 73 dependency alerts and update five GitHub Actions (#125) ([f77c453](https://github.com/kdpa-llc/local-skills-mcp/commit/f77c453)), closes [#125](https://github.com/kdpa-llc/local-skills-mcp/issues/125)
+
 ## 1.1.0 (2026-12-02)
 
 - test: cover remaining search_skills, CLI path, and symlink discovery branches ([f2252c4](https://github.com/kdpa-llc/local-skills-mcp/commit/f2252c4))
