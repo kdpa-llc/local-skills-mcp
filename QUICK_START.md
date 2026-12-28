@@ -80,7 +80,9 @@ additional folders in priority order.
 
 ## Connect your client
 
-Replace `/absolute/path/to/project/skills` with the folder containing
+The README lists [where this entry goes](README.md#2-connect-an-mcp-client) in
+the common clients, and the commands that add it for you. Replace
+`/absolute/path/to/project/skills` with the folder containing
 `release-notes`. Use a trusted folder. The example keeps the initial tool list
 small.
 
@@ -129,14 +131,14 @@ The `list_skill_files` response will also include a link to `template.md`.
 
 ## Troubleshooting
 
-| Symptom                            | What to check                                                                                                                                                        |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command unavailable                | Use an absolute executable path in your client. For a clone, check that `npm run build` created `dist/bin.js`.                                                       |
-| Terminal appears to wait           | By default the server waits for MCP messages on stdin. Use `--list` or `--check` for a one-shot command.                                                             |
-| Skill missing                      | Run `--check` with the client's flags and working directory. Pass the parent folder of the skill. For `team/release-notes/SKILL.md` under a root, add `--recursive`. |
-| Different copy loaded              | Read the `Overrides` lines. Later roots win. Check `SKILLS_DIR` and `--project-dirs`.                                                                                |
-| Name appears without a description | Run `validate_skill` to inspect missing fields or malformed YAML. Quote strings containing `: `.                                                                     |
-| Reference unavailable              | Use a path returned by `list_skill_files`. For large UTF-8 files, set `max_bytes` and follow the continuation hint.                                                  |
+| Symptom                            | What to check                                                                                                                                                                                                                                                                                 |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command unavailable                | A desktop app may not see your shell's `PATH`. Set `command` to the full path of `node`, and put the full path of `dist/bin.js` first in `args`. After a global install it is `local-skills-mcp/dist/bin.js` in the folder that `npm root -g` prints. In a clone, `npm run build` creates it. |
+| Terminal appears to wait           | By default the server waits for MCP messages on stdin. Use `--list` or `--check` for a one-shot command.                                                                                                                                                                                      |
+| Skill missing                      | Run `--check` with the client's flags and working directory. Pass the parent folder of the skill. For `team/release-notes/SKILL.md` under a root, add `--recursive`.                                                                                                                          |
+| Different copy loaded              | Read the `Overrides` lines. Later roots win. Check `SKILLS_DIR` and `--project-dirs`.                                                                                                                                                                                                         |
+| Name appears without a description | Run `validate_skill` to inspect missing fields or malformed YAML. Quote strings containing `: `.                                                                                                                                                                                              |
+| Reference unavailable              | Use a path returned by `list_skill_files`. For large UTF-8 files, set `max_bytes` and follow the continuation hint.                                                                                                                                                                           |
 
 See the [directory and flag reference](README.md#directories-and-overrides)
 and the [tool API](docs/API.md).

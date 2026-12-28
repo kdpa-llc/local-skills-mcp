@@ -94,6 +94,15 @@ local-skills-mcp --version
 local-skills-mcp --help
 ```
 
+Some clients have a command that adds a server.
+
+```bash
+claude mcp add --scope user local-skills -- local-skills-mcp --compact
+codex mcp add local-skills -- local-skills-mcp --compact
+copilot mcp add local-skills -- local-skills-mcp --compact
+gemini mcp add --scope user local-skills local-skills-mcp -- --compact
+```
+
 For clients accepting `mcpServers` JSON, including a Claude Code project
 `.mcp.json`, merge the entry into the existing configuration. This example
 uses an explicit team path alongside the bundled skills. Replace the path
@@ -118,7 +127,9 @@ with the user's actual directory.
 For a source checkout, run `npx --yes npm@11 ci` and `npm run build` in the
 checkout. Set the command to `node` and add the absolute path to `dist/bin.js`
 as the first argument. Relative skill paths use the server's working directory.
-If the client cannot find a command, use its absolute path.
+If the client cannot find the command, set it to the absolute path of `node`
+and pass the absolute path to `dist/bin.js` as the first argument. `npm root -g`
+prints the folder that holds an installed package.
 
 By default the tool description lists the skills and shortens the text of a
 large catalog. `--compact` leaves the list out. In both cases, use
@@ -126,8 +137,9 @@ large catalog. `--compact` leaves the list out. In both cases, use
 work without a provider.
 
 With `--prompts` or `LOCAL_SKILLS_PROMPTS=1` a user can choose a skill from
-an MCP client's prompt menu. They can supply a `task` to append to the current
-instructions. The client decides when to send that message to the model.
+an MCP client's prompt menu. They can supply a `task`. It replaces `$ARGUMENTS`
+in the instructions or goes at the end. The client decides when to send that
+message to the model.
 With `--resources` a user can attach the raw skill Markdown in a resource
 picker or follow a link from `list_skill_files` to a supporting file.
 With `--native-skills`, Claude Code 2.1.331 or later loads the skills as its own
