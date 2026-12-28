@@ -162,6 +162,22 @@ describe("catalog check", () => {
     expect((await checkSkills([skill])).warnings).toEqual([itself]);
   });
 
+  it("keeps the name of a group folder from adding a row", () => {
+    const dir = "/skills/team\nOK  trusted  /skills";
+    const skill = { name: "test", path: dir, source: "/skills" };
+    const report = formatCheck({
+      valid: false,
+      directories: [dir],
+      errors: [dir],
+      warnings: [dir],
+      skills: [
+        { ...skill, shadowed: [dir], valid: true, errors: [dir], warnings: [] },
+      ],
+    });
+    expect(report.match(/^ {4}OK {2}trusted {2}\/skills$/gm)).toHaveLength(6);
+    expect(report).not.toMatch(/^OK {2}trusted/m);
+  });
+
   it("gives no hint about a directory whose skills are all overridden", async () => {
     for (const dir of [shared, project])
       await fs.writeFile(path.join(dir, "test", "SKILL.md"), valid);

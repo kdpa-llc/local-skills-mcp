@@ -115,31 +115,27 @@ export async function checkSkills(
   };
 }
 
-/** Indent every line, so that text from a skill never looks like a new row. */
-const message = (label: string, text: string) =>
-  `${label}: ${text.trimEnd().replace(/\n(?!\n)/g, "\n    ")}`;
-
 /** Keep prompt bodies out of both the terminal output and the JSON report. */
 export function formatCheck(report: CatalogCheck): string {
-  const output = ["Skill directories (lowest to highest priority)"];
-  for (const dir of report.directories) output.push(`  ${dir}`);
-  for (const error of report.errors) output.push(message("Error", error));
-  for (const warning of report.warnings)
-    output.push(message("Warning", warning));
+  const output: string[] = [];
+  /** Indent more lines, so that text from a skill never looks like a new row. */
+  const add = (row: string) =>
+    output.push(row.trimEnd().replace(/\n(?!\n)/g, "\n    "));
+  add("Skill directories (lowest to highest priority)");
+  for (const dir of report.directories) add(`  ${dir}`);
+  for (const error of report.errors) add(`Error: ${error}`);
+  for (const warning of report.warnings) add(`Warning: ${warning}`);
   let invalid = 0;
   let warnings = report.warnings.length;
   for (const skill of report.skills) {
     if (!skill.valid) invalid++;
     warnings += skill.warnings.length;
-    output.push(
-      `${skill.valid ? "OK" : "INVALID"}  ${skill.name}  ${skill.path}`
-    );
-    for (const other of skill.shadowed) output.push(`  Overrides ${other}`);
-    for (const error of skill.errors) output.push(message("  Error", error));
-    for (const warning of skill.warnings)
-      output.push(message("  Warning", warning));
+    add(`${skill.valid ? "OK" : "INVALID"}  ${skill.name}  ${skill.path}`);
+    for (const other of skill.shadowed) add(`  Overrides ${other}`);
+    for (const error of skill.errors) add(`  Error: ${error}`);
+    for (const warning of skill.warnings) add(`  Warning: ${warning}`);
   }
-  output.push(
+  add(
     `Checked ${report.skills.length} skills. Invalid skills: ${invalid}. Warnings: ${warnings}. Discovery errors: ${report.errors.length}.`
   );
   return output.join("\n");
