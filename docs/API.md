@@ -279,8 +279,8 @@ and a final delimiter at EOF are supported. The header, including delimiters,
 can occupy up to 64 KiB.
 
 Errors cover a missing `name` or `description`, a `name` that is not kebab-case
-or is over 64 characters, a reserved tool name, and a `description` over 1024
-characters.
+or is over 64 characters, a reserved tool name, a `description` over 1024
+characters, and a value that YAML only accepts in quotes.
 
 Everything else is a warning and leaves `valid` as `true`. Warnings cover
 
@@ -295,9 +295,15 @@ Everything else is a warning and leaves `valid` as `true`. Warnings cover
 - keys outside the [Agent Skills format](https://agentskills.io/specification),
   such as `argument-hint`, which some clients ignore or reject
 - an empty body
+- spaces after the first `---`
 
-Loading requires non-empty strings for `name` and `description`. It permits
-any other key and free-form titles.
+Loading is more tolerant, so that skills written for Claude Code work here too.
+
+- Without a `name`, the server uses the directory name.
+- Without a `description`, it uses the first line of the instructions.
+- A value that needs quotes is read as plain text, such as `Use when: asked` or
+  `[file] [format]`.
+- Free-form titles and all other keys are fine.
 
 ### evaluate_skill
 

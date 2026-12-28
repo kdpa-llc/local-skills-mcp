@@ -90,6 +90,14 @@ export function validateSkillContent(
     };
   }
 
+  for (const field of parsed.unquoted)
+    errors.push(
+      `Put quotes around the whole value of "${field}". Other clients cannot read the header otherwise.`
+    );
+  if (/^\uFEFF?---[ \t]/.test(content))
+    warnings.push(
+      "Remove the spaces after the first ---. Some clients do not find the header otherwise."
+    );
   const { name, description, license } = parsed.frontmatter;
   if (typeof name !== "string" || name.trim().length === 0) {
     errors.push('SKILL.md frontmatter must include non-empty "name" field');
@@ -176,7 +184,7 @@ export async function validateSkillFile(
   skillFilePath: string
 ): Promise<SkillValidationResult> {
   try {
-    const content = await readSkillPrefix(skillFilePath, "validation");
+    const content = await readSkillPrefix(skillFilePath);
     const dir = path.dirname(path.resolve(skillFilePath));
     const result = validateSkillContent(content, path.basename(dir));
     // A disk that ignores case also opens "skill.md" under this name.

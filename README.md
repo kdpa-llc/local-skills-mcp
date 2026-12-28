@@ -123,19 +123,23 @@ Mention any migration steps in the body.
 ```
 
 The **directory name** is the exact key for all skill tools. The YAML `name`
-is a display title and can differ from that key. Both `name` and `description`
-must be non-empty strings. Quote values containing a colon followed by a space.
+is a display title and can differ from that key.
 
-The authoring checks expect a lowercase name with digits and single hyphens
-(up to 64 characters) and a description of up to 1024 characters. The other
-[Agent Skills fields](https://agentskills.io/specification) are optional. Any
-other key gives a warning, because some clients ignore or reject it. Loading
-accepts free-form display titles and all keys. Headers can use LF or CRLF and
-an optional UTF-8 BOM. The header limit is 64 KiB.
+Skills written for Claude Code work as they are. If `name` or `description` is
+missing, the server uses the directory name and the first line of the
+instructions. It also reads a value that lacks the quotes YAML asks for, such as
+`Use when: a build fails`. Other clients refuse such a skill, so check your
+skills before you share them:
 
 ```bash
 local-skills-mcp --only-dir ./skills --check
 ```
+
+The check expects a lowercase name with digits and single hyphens (up to 64
+characters) and a description of up to 1024 characters. The other
+[Agent Skills fields](https://agentskills.io/specification) are optional. Any
+other key gives a warning, because some clients ignore or reject it. Headers
+can use LF or CRLF and an optional UTF-8 BOM. The header limit is 64 KiB.
 
 ## 🎯 Usage
 

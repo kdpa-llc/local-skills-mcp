@@ -86,44 +86,6 @@ No closing delimiter`;
         "SKILL.md frontmatter must end with --- delimiter"
       );
     });
-
-    it("should throw error for missing name field", async () => {
-      const invalidContent = `---
-description: A test skill
----
-
-Content here`;
-
-      const skillPath = path.join(tempDir, "invalid-skill");
-      await fs.mkdir(skillPath, { recursive: true });
-      await fs.writeFile(path.join(skillPath, "SKILL.md"), invalidContent);
-
-      skillLoader = new SkillLoader([tempDir]);
-      await skillLoader.discoverSkills();
-
-      await expect(skillLoader.loadSkill("invalid-skill")).rejects.toThrow(
-        'SKILL.md frontmatter must include "name" field'
-      );
-    });
-
-    it("should throw error for missing description field", async () => {
-      const invalidContent = `---
-name: test-skill
----
-
-Content here`;
-
-      const skillPath = path.join(tempDir, "invalid-skill");
-      await fs.mkdir(skillPath, { recursive: true });
-      await fs.writeFile(path.join(skillPath, "SKILL.md"), invalidContent);
-
-      skillLoader = new SkillLoader([tempDir]);
-      await skillLoader.discoverSkills();
-
-      await expect(skillLoader.loadSkill("invalid-skill")).rejects.toThrow(
-        'SKILL.md frontmatter must include "description" field'
-      );
-    });
   });
 
   describe("discoverSkills", () => {

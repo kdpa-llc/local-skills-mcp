@@ -242,8 +242,9 @@ alive, and transport closure and explicit shutdown both stop it.
 ## Failure handling
 
 A missing root is tolerated by the server. The checker reports a missing
-explicit path and allows absent implicit project roots. Malformed metadata
-falls back to a bare directory name in discovery. Loading surfaces the error,
-and validation returns structured feedback. Tool execution failures set
+explicit path and allows absent implicit project roots. A missing `name` or
+`description` and a value without its quotes do not stop a skill from loading.
+Any other mistake in the header leaves a bare directory name in discovery.
+Loading surfaces the error, and validation returns structured feedback. Tool execution failures set
 `isError` while preserving readable text. Consult the [API reference](API.md)
 for response examples and [developer guide](DEVELOPER_GUIDE.md) for tests.
