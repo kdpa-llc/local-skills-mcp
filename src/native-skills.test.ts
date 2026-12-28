@@ -212,6 +212,20 @@ describe("native skills", () => {
     expect(again.skills).toEqual(last.skills);
   });
 
+  it("follows pages past names that a language treats as equal", async () => {
+    const names = Array.from({ length: 49 }, (_, i) => `a-${100 + i}`);
+    await mapConcurrent(names, (name) => add(name));
+    const [plain, hidden] = ["same", "same\u200b"];
+    await add(plain, { "SKILL.md": header("first") });
+    await add(hidden, { "SKILL.md": header("second") });
+    const { skills } = await host.list();
+    expect(skills.map(({ frontmatter }) => frontmatter.name)).toEqual([
+      ...names,
+      "first",
+      "second",
+    ]);
+  });
+
   it("leaves out skills that clients refuse and says why once", async () => {
     await add("good");
     await add("copy-of-good", { "SKILL.md": header("good") });

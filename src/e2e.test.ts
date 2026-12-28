@@ -136,6 +136,28 @@ describe.concurrent("compiled CLI", () => {
     expect(replies.every(({ result }) => result)).toBe(true);
   });
 
+  it("picks the same copy of a skill in every language", async ({ root }) => {
+    for (const team of ["aa-team", "b-team"]) {
+      const dir = path.join(root, "teams", team, "deploy");
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        path.join(dir, "SKILL.md"),
+        `---\nname: deploy\ndescription: Deploys\n---\nFrom ${team}`
+      );
+    }
+    const args = ["--only-dir=teams", "--recursive", "--show=deploy"];
+    // Danish sorts "aa" after "z".
+    for (const LC_ALL of ["en_US.UTF-8", "da_DK.UTF-8"]) {
+      const { stdout } = spawnSync(process.execPath, [cli, ...args], {
+        cwd: root,
+        env: { ...getDefaultEnvironment(), LC_ALL },
+        encoding: "utf8",
+        timeout: 15000,
+      });
+      expect(stdout.trim()).toBe("From b-team");
+    }
+  });
+
   it("browses offline with isolated roots and leaves stdout empty on failure", ({
     root,
   }) => {

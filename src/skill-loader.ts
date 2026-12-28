@@ -4,6 +4,7 @@ import {
   readFileInsideSkill,
 } from "./skill-files.js";
 import {
+  compareNames,
   foldSkillText,
   isKebabCase,
   isSkillName,
@@ -85,7 +86,7 @@ function readSummary(skill: DiscoveredSkill): Promise<SkillSummary> {
 
 function sortedByName(registry: SkillRegistry): DiscoveredSkill[] {
   return Array.from(registry.values()).sort((a, b) =>
-    a.name.localeCompare(b.name)
+    compareNames(a.name, b.name)
   );
 }
 
@@ -170,7 +171,7 @@ export class SkillLoader {
         rank: this.skillsPaths.lastIndexOf(skill.source),
       }))
       .sort(
-        (a, b) => b.rank - a.rank || a.skill.name.localeCompare(b.skill.name)
+        (a, b) => b.rank - a.rank || compareNames(a.skill.name, b.skill.name)
       );
   }
 
