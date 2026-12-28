@@ -637,8 +637,16 @@ This is test skill content.`
       expect(scan).toHaveBeenCalledOnce();
       next.oninitialized();
       expect(scan).toHaveBeenCalledTimes(2);
-      options?.onerror?.(new Error("broken pipe"));
-      expect(log).toHaveBeenLastCalledWith("[MCP Error]", expect.any(Error));
+      // The transport passes each of its errors to the server as well.
+      log.mockClear();
+      for (const error of [new Error("broken pipe"), new Error("closed")]) {
+        options?.onerror?.(error);
+        next.onerror(error);
+      }
+      expect(log.mock.calls.map(([, error]) => error.message)).toEqual([
+        "broken pipe",
+        "closed",
+      ]);
       await server.close();
       expect(close).toHaveBeenCalledOnce();
       expect(next.close).toHaveBeenCalledOnce();

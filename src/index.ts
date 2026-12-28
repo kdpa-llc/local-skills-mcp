@@ -148,6 +148,7 @@ export class LocalSkillsServer {
   private watched: { tools: boolean; prompts: boolean; resources: boolean };
   private watchIntervalMs: number;
   private stopWatching?: () => void;
+  private lastError?: Error;
 
   /**
    * Creates a new LocalSkillsServer instance.
@@ -222,11 +223,16 @@ export class LocalSkillsServer {
     if (this.nativeSkills) registerNativeSkills(server, this.skillLoader);
     server.oninitialized = () => this.startWatching();
     server.onclose = () => this.release();
-    server.onerror = (error) => {
-      console.error("[MCP Error]", error);
-    };
+    server.onerror = this.logError;
     return server;
   }
+
+  /** The transport reports an error here and also passes it to the server. */
+  private readonly logError = (error: Error): void => {
+    if (error === this.lastError) return;
+    this.lastError = error;
+    console.error("[MCP Error]", error);
+  };
 
   private startWatching(): void {
     const { tools, prompts, resources } = this.watched;
@@ -583,7 +589,7 @@ export class LocalSkillsServer {
       },
       {
         transport: new StdioTransport(),
-        onerror: (error) => console.error("[MCP Error]", error),
+        onerror: this.logError,
       }
     );
     console.error(`Local Skills MCP Server v${VERSION} running on stdio`);
