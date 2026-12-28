@@ -26,7 +26,7 @@ import { validateSkillFile } from "./skill-validator.js";
 import { evaluateSkill, hasEvaluator } from "./eval-runner.js";
 import type { LocalSkillsServerOptions } from "./types.js";
 import { describeTools } from "./tool-definitions.js";
-import { menuSize, skillMenu } from "./skill-menu.js";
+import { menuDescription, menuSize } from "./skill-menu.js";
 import { watchCatalog, watchInterval } from "./catalog-watch.js";
 import { registerSkillResources, resourceLinks } from "./skill-resources.js";
 import { registerSkillPrompts } from "./skill-prompts.js";
@@ -176,7 +176,8 @@ export class LocalSkillsServer {
       (options.watchIntervalMs !== undefined ||
         isTruthyEnv(process.env.LOCAL_SKILLS_WATCH));
     this.watchIntervalMs = watchInterval(options.watchIntervalMs);
-    this.compact = options.compact ?? false;
+    this.compact =
+      options.compact ?? isTruthyEnv(process.env.LOCAL_SKILLS_COMPACT);
     this.menuChars = menuSize(options.menuChars);
     this.watched = {
       tools: watch && !this.compact,
@@ -302,11 +303,7 @@ export class LocalSkillsServer {
           "Call search_skills first to find relevant skill names.";
       } else {
         const skills = await this.skillLoader.listSkillSummaries();
-        // Some clients cut long descriptions, so keep the advice above the list.
-        getSkillDescription =
-          "Load the full instructions for a skill using its exact directory name. " +
-          "Call search_skills to find a skill by keyword." +
-          `\n\n${skillMenu(skills, this.menuChars)}`;
+        getSkillDescription = menuDescription(skills, this.menuChars);
 
         if (skills.length === 0) {
           // Say so plainly rather than advertising expertise that is not there,

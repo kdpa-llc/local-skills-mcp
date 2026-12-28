@@ -1360,6 +1360,23 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     }
   );
 
+  it("leaves the list out of an embedded server via environment", async () => {
+    vi.stubEnv("LOCAL_SKILLS_COMPACT", "true");
+    try {
+      const description = async (compact?: boolean) => {
+        server = new LocalSkillsServer([skillsDir], { compact });
+        const list = (server as any).server.handlers.get("tools/list");
+        const text: string = (await list()).tools[0].description;
+        await server.close();
+        return text;
+      };
+      expect(await description()).not.toContain("design-review");
+      expect(await description(false)).toContain("design-review");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("enables prompt handlers for embedded servers via environment", async () => {
     vi.stubEnv("LOCAL_SKILLS_PROMPTS", "true");
     try {
