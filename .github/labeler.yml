@@ -27,7 +27,6 @@
       - '.github/workflows/**'
       - '.github/actions/**'
       - 'build.js'
-      - '.github/CODEOWNERS'
       - '.github/BRANCH_PROTECTION.md'
 
 # Documentation
