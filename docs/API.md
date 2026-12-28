@@ -56,16 +56,23 @@ every request.
 A term that few skills mention counts more than a term most of them share. It
 counts once for each skill, and almost as much in a description as in a name. A
 skill that matches more of the query usually ranks above one that matches a
-single term, unless that term is much rarer. All terms count double for a skill
-whose whole name is in the query, in any word form, so "run database migrations"
+single term, unless that term is much rarer. A name or YAML title counts double
+if the query has all of its words, in any form, so "run database migrations"
 finds `database-migration` before a checklist that mentions such migrations.
 
-Function words such as "how", "a" and "the" are skipped unless the query has no
-other words. A one or two letter term such as "PR" has to be a word of its own.
-"C++", "C#" and "F#" are words too, so "C" does not find them.
+Words that say what to do, such as "create", "fix" or "review", count less than
+the topic, and words such as "guide", "skill" or "find" count even less. So
+"review dockerfiles" finds a skill about Dockerfiles before a general `review`
+skill. These words count in full if the query has no topic that a skill
+mentions.
 
-Endings, short forms and function words are English. Other languages match as
-written. In text without spaces, a change of script ends a word, so
+Small words such as "how", "the", "without" or "don't" are skipped unless the
+query has no other words. A term of one or two Latin letters such as "PR" has to
+be a word of its own. "C++", "C#" and "F#" are words too, so "C" does not find
+them.
+
+All of these word lists, endings and short forms are English. Other languages
+match as written. In text without spaces, a change of script ends a word, so
 `PostgreSQL実行計画` is two terms. One or two Hiragana after another term are
 skipped.
 
@@ -91,11 +98,11 @@ what was typed.
 
 To narrow results, set `match` and keep it the same on subsequent pages.
 
-| `match`  | Meaning                                                                                |
-| -------- | -------------------------------------------------------------------------------------- |
-| `any`    | Default. Include a hit on the query or any of its terms.                               |
-| `all`    | Require every term except function words. Different fields can supply different terms. |
-| `phrase` | Require the complete query as a literal substring of one field. Punctuation counts.    |
+| `match`  | Meaning                                                                             |
+| -------- | ----------------------------------------------------------------------------------- |
+| `any`    | Default. Include a hit on the query or any of its terms.                            |
+| `all`    | Require every term except small words. Different fields can supply different terms. |
+| `phrase` | Require the complete query as a literal substring of one field. Punctuation counts. |
 
 For example, `{"query":"release notes","match":"all"}` can find a folder
 named `release` with `notes` in its description. Use `"match":"phrase"`

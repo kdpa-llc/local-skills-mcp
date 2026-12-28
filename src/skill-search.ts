@@ -1,8 +1,10 @@
 import { compareNames, foldSearchText } from "./skill-name.js";
 import { makePage } from "./pagination.js";
 import {
+  contentWords,
   findPhrase,
   findTerm,
+  limitOf,
   searchTerm,
   searchTerms,
   similarWords,
@@ -54,32 +56,41 @@ export function matchMode(value: unknown): SkillMatchMode {
 }
 
 interface FoldedFields {
-  name: string;
-  /** Empty if it is the same as the name. */
-  title: string;
-  description: string;
+  /** The title is empty if it is the same as the name. */
+  texts: [name: string, title: string, description: string];
   /** The name and the title, with spaces between their words. */
   spaced: [name: string, title: string];
+  /** A text counts double if the query has all of its words. */
+  words: string[][];
 }
+
+/** What a hit counts in each of the texts. */
+const POINTS = [10, 9, 8];
 
 // Summaries are private to one file revision. Replacing one allows its
 // normalized strings to be collected, without retaining past queries.
 const searchFields = new WeakMap<SkillSummary, FoldedFields>();
 
 /** "Code review" is also the name of "code-review". */
-const spaced = (text: string) => text.replace(/[-_\s]+/g, " ");
+const spaced = (text: string) => text.replace(/[-_\s]+/g, " ").trim();
+
+/** Only "on" sets "on-call" apart from every other call, and a query has no
+ * small words. So one word is not enough for a name of several. */
+function nameWords(name: string): string[] {
+  const words = [...new Set(contentWords(name))];
+  return words.length > 1 || !/[-_ ]/.test(name) ? words : [];
+}
 
 function fieldsFor(skill: SkillSummary): FoldedFields {
   let fields = searchFields.get(skill);
   if (!fields) {
     const name = foldSearchText(skill.name).replace(/\s+/g, " ");
-    const title = foldSearchText(skill.title).trim().replace(/\s+/g, " ");
-    const description = foldSearchText(skill.description);
+    let title = foldSearchText(skill.title).trim().replace(/\s+/g, " ");
+    if (title === name) title = "";
     fields = {
-      name,
-      title: title === name ? "" : title,
-      description,
+      texts: [name, title, foldSearchText(skill.description)],
       spaced: [spaced(name), spaced(title)],
+      words: [nameWords(name), nameWords(title), []],
     };
     searchFields.set(skill, fields);
   }
@@ -152,14 +163,21 @@ function findWord(text: string, { terms }: QueryWord): TermHit | undefined {
   return best;
 }
 
-/** Whether these hits are every word of a name. Skip parts of longer words, and
- * count a word once if two words of the query hit it. */
-function coverName(hits: TermHit[], name: string): boolean {
-  const whole = hits.filter(({ weight }) => weight > 0.5);
-  const lengths = new Map(whole.map(({ at, length }) => [at, length + 1]));
-  let covered = 0;
-  for (const length of lengths.values()) covered += length;
-  return covered > name.length;
+/** The words of a name if these hits have them all. Skip parts of longer words. */
+function wholeName(
+  words: string[],
+  text: string,
+  hits: (TermHit | undefined)[]
+): string[] {
+  if (!words.length) return words;
+  const found = new Set<string>();
+  for (const hit of hits) {
+    if (!hit || hit.weight <= 0.5) continue;
+    // "PR" is both words of "pull-request".
+    const part = text.slice(hit.at, hit.at + hit.length);
+    for (const word of contentWords(part)) found.add(word);
+  }
+  return words.every((word) => found.has(word)) ? words : [];
 }
 
 /**
@@ -181,62 +199,62 @@ function rank(
 
   for (const skill of skills) {
     const fields = fieldsFor(skill);
-    const { name, title, description } = fields;
-    const [wholeName, wholeTitle] = literal ? [name, title] : fields.spaced;
-    const exact = wholeName === wanted;
-    const inName = findPhrase(wholeName, wanted, literal);
-    const inTitle = findPhrase(wholeTitle, wanted, literal);
-    const inDescription = findPhrase(description, phrase, literal);
-
-    let score = 5 * inDescription.weight;
-    if (exact) score += 100;
-    else if (inName.weight) score += (inName.at ? 20 : 30) * inName.weight;
-    else score += 15 * inTitle.weight;
-    if (literal && !score) continue;
+    const { texts } = fields;
+    const [name, title] = literal ? texts : fields.spaced;
+    const exact = name === wanted;
+    const phrases = [
+      findPhrase(name, wanted, literal),
+      findPhrase(title, wanted, literal),
+      findPhrase(texts[2], phrase, literal),
+    ];
+    const [inName, inTitle, inDescription] = phrases;
+    const none = phrases.every(({ at }) => at < 0);
+    if (literal && none) continue;
 
     // Keep only the words that matched. A query can be long, and most of its
     // words are missing from any one skill.
-    const hits: { word: number; points: number }[] = [];
-    const nameHits: TermHit[] = [];
-    const titleHits: TermHit[] = [];
+    const hits: { word: number; inTexts: (TermHit | undefined)[] }[] = [];
     let first: Pick<TermHit, "at" | "length"> = {
       at: inDescription.at,
       length: inDescription.at < 0 ? 0 : phrase.length,
     };
     for (const [i, word] of words.entries()) {
-      const named = findWord(name, word);
-      const titled = findWord(title, word);
-      const text = findWord(description, word);
-      if (!named && !titled && !text) {
+      const inTexts = texts.map((text) => findWord(text, word));
+      if (!inTexts.some(Boolean)) {
         if (mode === "all") break;
         continue;
       }
-      // Only the best field counts. Otherwise a common word such as "review" in
-      // a name beats the only skill that mentions the other word of the query.
-      const points = Math.max(
-        10 * (named?.weight ?? 0),
-        9 * (titled?.weight ?? 0),
-        8 * (text?.weight ?? 0)
-      );
-      hits.push({ word: i, points: word.weight * points });
-      if (named) nameHits.push(named);
-      if (titled) titleHits.push(titled);
+      hits.push({ word: i, inTexts });
+      const text = inTexts[2];
       if (text && inDescription.at < 0 && (first.at < 0 || text.at < first.at))
         first = text;
     }
     if (mode === "all" && hits.length < words.length) continue;
-    if (!score && !hits.length) continue;
+    if (none && !hits.length) continue;
     for (const { word } of hits) found[word]++;
-    // "Run database migrations" asks for "database-migration", even if another
-    // skill mentions all of these words.
-    if (coverName(nameHits, name) || coverName(titleHits, title))
-      for (const hit of hits) hit.points *= 2;
+
+    // One word is no phrase, and "java" also starts "javascript". For "mongo",
+    // the start of a name is still better than the middle.
+    if (words.length === 1)
+      for (const [i, part] of phrases.entries())
+        if (part.weight < 1 && (hits[0]?.inTexts[i]?.weight ?? 0) <= 0.5)
+          part.weight /= 10;
+    const score =
+      5 * inDescription.weight +
+      Math.max((inName.at ? 20 : 30) * inName.weight, 15 * inTitle.weight);
 
     candidates.push({
       // A copied directory key wins even if several keys normalize alike.
       exact: skill.name === query ? 2 : exact ? 1 : 0,
       score,
       hits,
+      names: texts.map((text, i) =>
+        wholeName(
+          fields.words[i],
+          text,
+          hits.map(({ inTexts }) => inTexts[i])
+        )
+      ),
       skill,
       first,
     });
@@ -246,17 +264,35 @@ function rank(
   // out words that no skill mentions, since they can't tell skills apart.
   const rarity = (count: number) =>
     Math.log(1 + (skills.length - count + 0.5) / (count + 0.5));
-  const weights = found.map((count) => count && rarity(count) / rarity(1));
+  const limits = words.map(({ terms }) => terms[0].limit);
+  // Without a topic, as in "check deploy", every word counts in full.
+  const topic = limits.some((limit, i) => found[i] && limit === 1);
+  const weights = found.map(
+    (count, i) =>
+      count && Math.min(rarity(count) / rarity(1), topic ? limits[i] : 1)
+  );
   const total = weights.reduce((sum, weight) => sum + weight, 0);
-  const matches = candidates.map(({ hits, score, ...match }) => {
-    let points = 0;
+  const matches = candidates.map(({ hits, names, score, ...match }) => {
+    // "Run database migrations" asks for "database-migration", even if another
+    // skill mentions all of these words. "Review dockerfiles" does not ask for
+    // "review".
+    const points = names.map(
+      (name, i) =>
+        (name.some((word) => !topic || limitOf(word) === 1) ? 2 : 1) * POINTS[i]
+    );
+    let sum = 0;
     let covered = 0;
-    for (const hit of hits) {
-      points += weights[hit.word] * hit.points;
-      covered += weights[hit.word];
+    for (const { word, inTexts } of hits) {
+      // Only the best text counts. Otherwise a common word such as "review" in
+      // a name beats the only skill that mentions the other word of the query.
+      const best = Math.max(
+        ...inTexts.map((hit, i) => points[i] * (hit?.weight ?? 0))
+      );
+      sum += weights[word] * words[word].weight * best;
+      covered += weights[word];
     }
     // Prefer a skill that matches most of the query to a strong partial match.
-    return { ...match, score: score + (points && (points * covered) / total) };
+    return { ...match, score: score + (sum && (sum * covered) / total) };
   });
   return { matches, found };
 }
@@ -286,10 +322,7 @@ export function rankedPage(
   if (guess && unknown.length) {
     similar = similarWords(
       unknown,
-      skills.flatMap((skill) => {
-        const { name, title, description } = fieldsFor(skill);
-        return [name, title, description];
-      })
+      skills.flatMap((skill) => fieldsFor(skill).texts)
     );
     for (const [typo, words] of similar)
       for (const word of words) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rankedPage, type SkillMatchMode } from "./skill-search.js";
-import { findPhrase, findTerm, searchTerms } from "./search-terms.js";
+import { findPhrase, findTerm, limitOf, searchTerms } from "./search-terms.js";
 import { formatSearchPage } from "./pagination.js";
 
 const catalog: Record<string, string> = {
@@ -74,8 +74,23 @@ describe("search relevance", () => {
     expect(search("down")).toEqual(["incident-response"]);
   });
 
+  it.each([
+    "is there a way to deploy if it's not too late",
+    "we’re about to deploy, but I can’t get it to work",
+    "let's deploy without the others, they don't need it",
+  ])("looks only for what %j is about", (query) => {
+    const items = entries({
+      "deploy-app": "Rolls out a release",
+      "notion-pages": "Edits the user's notes. Can't delete them.",
+      "office-tools": "Has a button for letters",
+      "tls-setup": "Renews a certificate of a CA",
+      "waypoint-map": "Shows the distance between points. Don't use it at sea.",
+    });
+    expect(search(query, "any", items)).toEqual(["deploy-app"]);
+  });
+
   it("treats a two-letter term as a word, including its plural", () => {
-    const items = ["Handles PRs", "Project notes", "Open a PR"].map(
+    const items = ["Handles PRs", "Start a project", "Open a PR"].map(
       (description, i) => ({
         name: `item-${i}`,
         title: "",
@@ -85,6 +100,7 @@ describe("search relevance", () => {
     );
     expect(search("PR", "any", items)).toEqual(["item-2", "item-0"]);
     expect(search("pr", "all", items)).toEqual(["item-2", "item-0"]);
+    expect(search("a pr", "any", items)).toEqual(["item-2", "item-0"]);
     // A phrase is still a literal substring.
     expect(search("pr", "phrase", items)).toEqual([
       "item-2",
@@ -110,18 +126,17 @@ describe("search relevance", () => {
 
   it("ranks a rare word in a description above a common one in a name", () => {
     const items = entries({
-      "pr-review": "Review pull requests for bugs",
-      "zh-code-review": "审查代码",
-      "docker-build": "Write small images from a Dockerfile",
+      "security-audit": "Looks for security holes in a login",
+      "security-course": "Explains the rules",
+      "nginx-setup": "Adds headers and redirects",
       ...Object.fromEntries(
         Array.from({ length: 9 }, (_, i) => [`chart-${i}`, "Draw a chart"])
       ),
     });
-    expect(search("review dockerfile", "any", items)[0]).toBe("docker-build");
-    expect(search("review images", "any", items)[0]).toBe("docker-build");
-    expect(search("review", "any", items)).toEqual([
-      "pr-review",
-      "zh-code-review",
+    expect(search("security headers", "any", items)[0]).toBe("nginx-setup");
+    expect(search("security", "any", items)).toEqual([
+      "security-audit",
+      "security-course",
     ]);
   });
 
@@ -165,6 +180,124 @@ describe("search relevance", () => {
     expect(search(query, "any", items)[0]).toBe(name);
   });
 
+  it.each([
+    ["debug go data races", "go-profiling"],
+    ["review architecture decisions", "adr-template"],
+    ["review dockerfiles", "docker-build"],
+    ["reviewing dockerfiles", "docker-build"],
+    ["reviews of dockerfiles", "docker-build"],
+    ["edit a draft rfc", "rfc-proposal"],
+    ["debug a crash", "debug"],
+    ["review the code", "review"],
+    ["stripe refunds", "stripe"],
+    ["improve stripe", "stripe"],
+    ["dockerfile best practices", "docker-build"],
+    ["find a skill for invoices", "stripe"],
+    ["a guide to refunds", "support-mail"],
+    // It still decides between two skills about the same thing.
+    ["a guide to dockerfiles", "docker-guide"],
+    ["take a look at our decisions", "adr-template"],
+  ])("tells what %j is about from its other words", (query, name) => {
+    const items = entries({
+      "react-best-practices": "Lists what to take care of in a component",
+      "skill-creator": "Writes a skill and finds its mistakes",
+      "style-guide": "Looks at the names in a change",
+      debug: "Finds the cause of a crash in Go, Python or Node.js",
+      review: "Checks a change to the code or the architecture",
+      edit: "Fixes the tone and grammar of a draft",
+      stripe: "Charges a card and sends an invoice",
+      "go-profiling": "Finds data races and slow functions",
+      "adr-template": "Records decisions about the architecture",
+      "docker-build": "Writes a small image from a Dockerfile",
+      "docker-guide": "Explains a Dockerfile",
+      "rfc-proposal": "Turns an idea into a draft",
+      "support-mail": "Improves answers about refunds and late parcels",
+    });
+    expect(search(query, "any", items)[0]).toBe(name);
+  });
+
+  it("limits every form of a word that says little, but no worker", () => {
+    const limits = (words: string) => words.split(" ").map(limitOf);
+    expect(limits("review reviews reviewed testing")).toEqual(
+      Array(4).fill(0.6)
+    );
+    expect(limits("guide guides looking tries")).toEqual(Array(4).fill(0.2));
+    expect(limits("looker workers settings dockerfile")).toEqual(
+      Array(4).fill(1)
+    );
+  });
+
+  it.each([
+    ["optimize postgres", "query-tuning"],
+    ["testing react", "jest-rtl"],
+    ["design api", "openapi-spec"],
+    // No word says what this is about, and only one skill deploys.
+    ["check deploy", "release-gate"],
+    // No skill knows what this is about.
+    ["plan haikus", "plan"],
+  ])("puts the skill first that does %j", (query, name) => {
+    const items = entries({
+      postgres: "Manages PostgreSQL roles and backups",
+      react: "Builds React components and hooks",
+      api: "Calls external REST APIs with retries",
+      "query-tuning": "Optimize slow PostgreSQL queries and indexes",
+      "jest-rtl": "Writes unit tests for React components",
+      "openapi-spec": "Schema design for REST APIs and OpenAPI",
+      "release-gate": "Verifies a release before deploy to prod",
+      plan: "Splits up the work",
+      "a-plan-template": "Fills a page",
+      ...Object.fromEntries(
+        Array.from({ length: 20 }, (_, i) =>
+          i < 5 ? [`check-${i}`, "Check a file"] : [`other-${i}`, "Helps"]
+        )
+      ),
+    });
+    expect(search(query, "any", items)[0]).toBe(name);
+  });
+
+  it.each([
+    // "ML" is "machine learning", so nothing asks for "ops".
+    ["ml learning", ["deep-learning-ml", "machine-learning-ops"]],
+    // "PR" is the whole name, before and after another hit on "pull".
+    ["pull pr", ["pull-request", "a-pull-guide"]],
+    ["pr pull", ["pull-request", "a-pull-guide"]],
+    ["csv to json files", ["csv-to-json", "a-toolbox"]],
+    ["rest openapi", ["spec-tool", "a-guide"]],
+  ])("compares %j with each word of a name", (query, names) => {
+    const items = entries({
+      "deep-learning-ml": "Trains a network",
+      "machine-learning-ops": "Runs a model",
+      "pull-request": "Writes a summary",
+      "a-pull-guide": "How to pull a branch and open a PR",
+      "csv-to-json": "Streams records",
+      "a-toolbox": "Covers csv to json and yaml files",
+      "a-guide": "Covers REST OpenAPI definitions",
+      "file-search": "Lists files",
+    });
+    items.push({
+      name: "spec-tool",
+      title: "REST / OpenAPI",
+      description: "Lints a schema",
+      source: "",
+    });
+    expect(search(query, "any", items).slice(0, 2)).toEqual(names);
+  });
+
+  it.each(["api call", "api peer"])(
+    "does not take one word of a name for all of it in %j",
+    (query) => {
+      const items = entries({
+        "http-client": "Makes API calls to a peer",
+        "on-call": "Plans who answers a pager",
+        "peer-to-peer": "Opens a connection",
+        ...Object.fromEntries(
+          Array.from({ length: 5 }, (_, i) => [`api-${i}`, "Adds a page"])
+        ),
+      });
+      expect(search(query, "any", items)[0]).toBe("http-client");
+    }
+  );
+
   it("ranks a complete word in a name above the start of a longer one", () => {
     const items = entries({
       "login-form": "Asks for a password",
@@ -176,7 +309,43 @@ describe("search relevance", () => {
       "login-form",
       "team-guide",
     ]);
+    const russian = entries({ "логин-форма": "Вход", "ошибка-лог": "Сбой" });
+    expect(search("лог", "any", russian)[0]).toBe("ошибка-лог");
+    expect(findPhrase("日本語 log", "日本語 log", false).weight).toBe(1);
   });
+
+  it.each([
+    // "Java" only starts "JavaScript", but "reports" is another form.
+    ["java", "any", ["spring-boot", "javascript-tests"]],
+    ["java", "phrase", ["spring-boot", "javascript-tests"]],
+    ["report", "any", ["reports-page", "status-mail"]],
+    ["deploy che", "any", ["deploy-checklist", "checks-deploy"]],
+    ["mongo", "any", ["mongodb-backup", "a-mongodb-cluster"]],
+    [
+      "go",
+      "phrase",
+      ["golang-services", "a-mongodb-cluster", "mongodb-backup"],
+    ],
+    ["read the log", "any", ["crash-finder", "login"]],
+  ] as const)(
+    "tells %j from the start of a longer word",
+    (query, mode, names) => {
+      const items = entries({
+        "javascript-tests": "Runs a browser",
+        "spring-boot": "Builds Java services",
+        "reports-page": "Prints a table",
+        "status-mail": "Sends a report",
+        "checks-deploy": "Looks at a server",
+        "deploy-checklist": "Covers each step",
+        "a-mongodb-cluster": "Adds a node",
+        "mongodb-backup": "Runs at night",
+        "golang-services": "Splits a monolith",
+        login: "Reads a password",
+        "crash-finder": "Reads a log",
+      });
+      expect(search(query, mode, items)).toEqual(names);
+    }
+  );
 
   it("takes the better hit of the name and the title", () => {
     const items = entries({ "a-server": "Pipelines for a GraphQL server" });
@@ -187,6 +356,13 @@ describe("search relevance", () => {
       source: "",
     });
     expect(search("graphql pipelines", "any", items)[0]).toBe("supergraphql");
+    items.push({ ...items[1], name: "z-tool" });
+    expect(search("graphql", "any", items)[0]).toBe("supergraphql");
+    const half = [
+      { ...items[1], name: "a-tool", title: "My GraphQL" },
+      { ...items[1], name: "my-graphql", title: "" },
+    ];
+    expect(search("graphql pipelines", "any", half)[0]).toBe("my-graphql");
   });
 
   it("prefers a skill that matches more of the query", () => {
@@ -223,11 +399,14 @@ describe("terms next to other scripts and punctuation", () => {
     expect(search("UI 组件", "all", items)).toEqual(["one"]);
   });
 
-  it("finds a query that is only punctuation, or ends in it", () => {
+  it("finds a query that is only punctuation, or starts or ends with it", () => {
     const items = entries({ one: "Modern C++ guide", two: "Civil code" });
     expect(search("++", "any", items)).toEqual(["one"]);
     expect(search("C++", "any", items)).toEqual(["one"]);
     expect(search("C++", "all", items)).toEqual(["one"]);
+    const names = entries({ "my-watch": "", "watch-mode": "" });
+    expect(search("--watch", "any", names)[0]).toBe("watch-mode");
+    expect(search("---", "any", names)).toEqual([]);
   });
 });
 
@@ -243,7 +422,7 @@ describe("large and hostile input", () => {
   it("stops retrying a phrase that never starts at a word", () => {
     const text = "a.".repeat(32_000);
     expect(findPhrase(text, ".a".repeat(16_000), false).weight).toBe(1);
-    expect(findPhrase("xa b ".repeat(12_000), "a b", false)).toEqual({
+    expect(findPhrase("xab cde ".repeat(12_000), "ab cde", false)).toEqual({
       at: 1,
       weight: 0.1,
     });
@@ -314,6 +493,7 @@ describe("word endings", () => {
     ["ses", "user's"],
     ["string", "str"],
     ["queries", "quercus"],
+    ["docs", "document"],
   ])("does not confuse %s with %s", (one, other) => {
     expect(weight(one, other)).toBe(0);
     // A longer word can still contain the shorter one.
@@ -398,6 +578,7 @@ describe("word endings", () => {
     ["dev", "development"],
     ["dev", "developing"],
     ["i18n", "internationalization"],
+    ["doc", "document"],
     ["docs", "documentation"],
     ["i18n", "internationalisation"],
     ["l10n", "localised"],
@@ -586,6 +767,17 @@ describe("accents", () => {
     expect(weak.description).toBe(`${items[1].description.slice(0, 97)}...`);
     // The best match can be on an earlier page.
     expect(rankedPage(items, query, 1, 1).results).toEqual([weak]);
+  });
+
+  it("shows where the other skills mention the name of one", () => {
+    const start = "Handles invoices, taxes and late payments. ".repeat(4);
+    const items = entries({
+      stripe: "Manages customers",
+      billing: `${start}Explains Stripe refunds.`,
+    });
+    expect(rankedPage(items, "stripe", 0, 5).results[1].description).toBe(
+      items[1].description
+    );
   });
 
   it("still cuts a long description at the right place", () => {
