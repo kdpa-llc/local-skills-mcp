@@ -39,7 +39,7 @@ export function pageDetails({
   };
 }
 
-export function pageHint(
+function pageHint(
   { offset, nextOffset, total }: Page<unknown>,
   flag = "offset"
 ) {

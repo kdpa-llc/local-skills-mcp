@@ -211,7 +211,7 @@ export async function listFiles(
 }
 
 /** A file found by {@link walkFiles}, with a checked way to read its bytes. */
-export interface WalkedFile {
+interface WalkedFile {
   path: string;
   bytes: number;
   revision: string;

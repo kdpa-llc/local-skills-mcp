@@ -135,7 +135,7 @@ export interface TermHit {
 
 /** "PR" is a word of its own, not part of "project". Outside ASCII, one or two
  * characters can start a longer word or, in scripts without spaces, a complete word. */
-export function allowsPartial(text: string): boolean {
+function allowsPartial(text: string): boolean {
   return text !== "c++" && (text.length > 2 || !isAscii(text));
 }
 
@@ -223,7 +223,7 @@ function wordStems(word: string): string[] {
  * if they share one, as "tests" and "testing" share "test". Some entries are
  * not real words, and two unrelated words can share one of those too.
  */
-export function wordBases(word: string): string[] {
+function wordBases(word: string): string[] {
   const stems = wordStems(word.replaceAll("-", " "));
   return [
     ...new Set([
