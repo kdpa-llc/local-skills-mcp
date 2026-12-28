@@ -30,8 +30,10 @@ export function parseSkillDocument(content: string): SkillDocument {
     throw new Error(HEADER_TOO_LARGE);
   }
 
+  // An empty line stands in for the first "---", so that errors name the line
+  // of the file.
   const parsed: unknown = YAML.parse(
-    content.slice(opening[0].length, closing.index)
+    "\n" + content.slice(opening[0].length, closing.index)
   );
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("SKILL.md frontmatter must be a YAML object");

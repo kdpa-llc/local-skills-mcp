@@ -37,6 +37,17 @@ export function fileRevision(stat: BigIntStats): string {
   return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
 }
 
+/** Only a disk that ignores case finds a skill in "skill.md". */
+async function reportMisnamed(dir: string, observer: ScanObserver) {
+  const files = await fs.readdir(dir).catch(() => []);
+  const name = files.find((file) => /^skill\.md$/i.test(file));
+  if (name)
+    observer.error(
+      path.join(dir, name),
+      new Error("Rename this file to SKILL.md")
+    );
+}
+
 async function skillRevision(
   dir: string,
   observer?: ScanObserver
@@ -55,6 +66,7 @@ async function skillRevision(
     const err = error as NodeJS.ErrnoException;
     if (err.code !== "ENOENT" && err.code !== "ENOTDIR")
       observer?.error(path.join(dir, "SKILL.md"), err);
+    else if (observer) await reportMisnamed(dir, observer);
     return;
   }
 }

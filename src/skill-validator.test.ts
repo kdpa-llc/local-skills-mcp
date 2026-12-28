@@ -104,6 +104,10 @@ Tag the release.`);
     ["metadata: [v1]", METADATA_WARNING],
     ["metadata:", METADATA_WARNING],
     ["metadata:\n  version: 1.0", METADATA_WARNING],
+    [
+      "allowed-tools: [Read, Grep]",
+      "allowed-tools should be a string with spaces between the tools",
+    ],
   ])("warns about a malformed optional field (%s)", (field, warning) => {
     const result = validateSkillContent(`---
 name: release
@@ -128,6 +132,28 @@ Tag the release.`);
       `---\nname: changelog\ndescription: ${JSON.stringify(text)}\n---\n\nBody.`
     );
     expect(result.warnings).toEqual([]);
+  });
+
+  it.each([
+    "Extrai texto de arquivos PDF e preenche formulários. Quando o usuário citar um PDF.",
+    "変更履歴からリリースノートを作成します。リリースの準備中に使用してください。",
+    "변경 내역으로 릴리스 노트를 작성합니다. 릴리스를 준비할 때 사용하세요.",
+    "从变更记录生成发布说明。当用户准备发布新版本或需要总结更改时使用。",
+  ])("does not ask for English words in another language (%s)", (text) => {
+    const check = (description: string) =>
+      validateSkillContent(
+        `---\nname: notes\ndescription: ${description}\n---\n\nBody.`
+      ).warnings;
+    expect(check(text)).toEqual([]);
+    expect(check(text.slice(0, 12))).toContain(
+      "Description is short (< 50 chars). Add more detail to improve skill routing."
+    );
+  });
+
+  it.each(["\n", "\r\n"])("names the line of the file with %j", (newline) => {
+    const lines = ["---", "name: notes", "description: Use when: asked", "---"];
+    const { errors } = validateSkillContent(lines.join(newline));
+    expect(errors).toEqual([expect.stringContaining("at line 3, column 14")]);
   });
 
   it("points out a name that differs from the directory used as the key", () => {
@@ -291,6 +317,24 @@ Do the thing.`
       expect(result.errors).toEqual([]);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("asks for a file name that works on every system", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "skill-test-"));
+    const file = path.join(dir, "Skill.md");
+    await fs.writeFile(
+      file,
+      "---\nname: notes\ndescription: Writes the release notes. Use when a new version is due.\n---\nBody"
+    );
+    try {
+      const result = await validateSkillFile(file);
+      expect(result.valid).toBe(true);
+      expect(result.warnings).toContain(
+        "The file should be named exactly SKILL.md. Linux does not find it otherwise."
+      );
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
     }
   });
 

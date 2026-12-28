@@ -284,10 +284,13 @@ characters.
 
 Everything else is a warning and leaves `valid` as `true`. Warnings cover
 
+- a file that is not named exactly `SKILL.md`, which only some systems find
 - a `name` that differs from the directory name
-- a `description` under 50 characters, with angle brackets, or without a phrase
-  that says when to use the skill
-- a `license`, `compatibility` or `metadata` value of the wrong type or length
+- a `description` under 50 characters or with angle brackets. Chinese, Japanese
+  and Korean characters count twice.
+- an English `description` without a phrase that says when to use the skill
+- a `license`, `compatibility`, `metadata` or `allowed-tools` value of the wrong
+  type or length
 - a `disable-model-invocation` value other than `true` or `false`
 - keys outside the [Agent Skills format](https://agentskills.io/specification),
   such as `argument-hint`, which some clients ignore or reject
@@ -434,7 +437,8 @@ A page can hold fewer skills than expected, because the server leaves out a
 skill that a client would refuse:
 
 - its `name` is not the same as its directory, or not in kebab-case
-- its header is invalid, or an optional field has a wrong type or length
+- its header is invalid, or `compatibility` or `metadata` has a wrong type or
+  length
 - its `SKILL.md` is not valid UTF-8
 - it has more than 512 files, more than 1,024 files, folders and links, or more
   than 16 MiB in total
