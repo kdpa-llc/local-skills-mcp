@@ -232,8 +232,8 @@ export class SkillLoader {
   }
 
   /**
-   * Build a human-readable hint listing what is currently available. Count the
-   * skills that only a person may start, but do not name them.
+   * Build a human-readable hint listing what is currently available, without
+   * the skills that only a person may start.
    */
   private async describeAvailableSkills(
     requested: string,
@@ -254,16 +254,16 @@ export class SkillLoader {
 
     const MAX_LISTED = 25;
     const skills = Array.from(registry.values());
-    const listed = (await mapConcurrent(skills, readSummary))
+    const offered = (await mapConcurrent(skills, readSummary))
       .filter(offeredToAgents)
       .map(({ name }) => name)
-      .sort()
-      .slice(0, MAX_LISTED);
-    if (!listed.length) return "Use the exact name of a skill.";
-    const remainder = available.length - listed.length;
+      .sort();
+    if (!offered.length) return "Use the exact name of a skill.";
+    const listed = offered.slice(0, MAX_LISTED).join(", ");
+    const remainder = offered.length - MAX_LISTED;
     return remainder > 0
-      ? `Available skills: ${listed.join(", ")} (and ${remainder} more)`
-      : `Available skills: ${listed.join(", ")}`;
+      ? `Available skills: ${listed} (and ${remainder} more)`
+      : `Available skills: ${listed}`;
   }
 
   /**
