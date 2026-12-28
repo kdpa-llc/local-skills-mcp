@@ -214,7 +214,7 @@ describe("native skills", () => {
 
   it("leaves out skills that clients refuse and says why once", async () => {
     await add("good");
-    await add("renamed", { "SKILL.md": header("other-name") });
+    await add("copy-of-good", { "SKILL.md": header("good") });
     await add("nameless", { "SKILL.md": "---\ndescription: x\n---\n" });
     await add("Title Case", { "SKILL.md": header("Title Case") });
     await add("broken", { "SKILL.md": "no header" });
@@ -243,7 +243,7 @@ describe("native skills", () => {
     );
 
     const reasons: Record<string, string> = {
-      renamed: 'its name "other-name" differs from its directory',
+      "copy-of-good": 'another skill already has its name "good"',
       nameless: 'must include non-empty "name"',
       "Title Case": "must be kebab-case",
       broken: "must start with YAML frontmatter",
@@ -274,10 +274,44 @@ describe("native skills", () => {
     }
 
     // A new problem is worth a new line. A fixed skill joins the list.
-    await add("broken", { "SKILL.md": header("still-wrong") });
-    await add("renamed");
+    await add("broken", { "SKILL.md": header("still_wrong") });
+    await add("copy-of-good");
     expect((await host.list()).skills).toHaveLength(2);
     expect(messages()).toHaveLength(Object.keys(reasons).length + 1);
+  });
+
+  it("offers a skill under the name in its header", async () => {
+    await add("hf-cli", {
+      "SKILL.md": header("hugging-face-cli"),
+      "references/a b.md": "alpha",
+    });
+    await add("reports-v1", { "SKILL.md": header("reports") });
+    // The first of these gets the name. A directory always keeps its own.
+    await add("reports-v2", { "SKILL.md": header("reports") }, shared);
+    await add("old-hf-cli", { "SKILL.md": header("hf-cli") });
+
+    const { skills } = await host.list();
+    expect(skills.map(({ uri }) => uri)).toEqual([
+      uriOf("hugging-face-cli"),
+      uriOf("reports"),
+    ]);
+    expect(messages().sort()).toEqual([
+      expect.stringContaining('"old-hf-cli" is not offered'),
+      expect.stringContaining('"reports-v2" is not offered'),
+    ]);
+    const [skill, reports] = skills;
+    const guide = uriOf("hugging-face-cli", "references/a%20b.md");
+    expect(await host.read(skill, guide)).toMatchObject({ text: "alpha" });
+    expect(await host.read(skill)).toMatchObject({
+      frontmatter: { name: "hugging-face-cli" },
+    });
+    expect(await host.read(reports)).toMatchObject({ verified: true });
+    expect(await get(uriOf("hugging-face-cli"))).toEqual(skill);
+    const { resources } = await directory(
+      "skill://local/hugging-face-cli/references"
+    );
+    expect(resources).toMatchObject([{ uri: guide }]);
+    await expect(get(uriOf("hf-cli"))).rejects.toMatchObject(INVALID);
   });
 
   it("waits for a skill that changes while it is listed", async () => {

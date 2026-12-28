@@ -131,8 +131,10 @@ roots. Explicit paths can be created after startup. Watching also keeps
 missing default roots in the list so a new standard folder can appear.
 
 A scan checks the direct children of each root for a regular `SKILL.md`.
-The directory name is the lookup key. A YAML title may differ. Names that
-cannot round-trip through MCP are excluded and reported by `--check`.
+The directory name is the lookup key. If no directory matches, a lookup compares
+composed Unicode, because Finder stores accents apart from their letters, and
+then the `name` in each header.
+Names that cannot round-trip through MCP are excluded and reported by `--check`.
 With recursion enabled, directories without a skill can hold groups.
 A discovered skill is a leaf, so templates inside it cannot become extra skills.
 
@@ -160,19 +162,19 @@ read is retried on the next request. Prompt bodies and reference contents
 are never cached. Native skills also keep their parsed header and digests. Filesystems that preserve all revision fields across an edit
 can produce a stale description. A direct load always reads the file afresh.
 
-| Operation                           | Work performed                                                                                                                                                            |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Compact `tools/list`                | No discovery or file reads                                                                                                                                                |
-| Default `tools/list`                | Scan and load missing or changed headers for all entries                                                                                                                  |
-| Unfiltered search, `resources/list` | Scan and load missing or changed headers to leave out skills only a person may start                                                                                      |
-| Prompt menu, `--list`               | Scan, sort and page the names before loading headers                                                                                                                      |
-| `skills/list`, `skills/get`         | Scan, walk the skills on the page and hash new or changed files                                                                                                           |
-| Keyword search                      | Scan and score complete metadata, then return short excerpts                                                                                                              |
-| Direct flat lookup                  | Probe exact names in priority order, starting with the last root. On a miss, scan everything and suggest close names, or load the headers and list what an agent may use. |
-| Direct recursive lookup             | Rescan so new groups and ancestor manifests take effect immediately                                                                                                       |
-| `get_skill`                         | Read the current prompt from its resolved location                                                                                                                        |
-| `list_skill_files`                  | Check links in one directory and look up ordinary file sizes for the requested page                                                                                       |
-| `get_skill_file`                    | Read a bounded UTF-8 file through a checked file handle                                                                                                                   |
+| Operation                           | Work performed                                                                                                                                                                                     |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Compact `tools/list`                | No discovery or file reads                                                                                                                                                                         |
+| Default `tools/list`                | Scan and load missing or changed headers for all entries                                                                                                                                           |
+| Unfiltered search, `resources/list` | Scan and load missing or changed headers to leave out skills only a person may start                                                                                                               |
+| Prompt menu, `--list`               | Scan, sort and page the names before loading headers                                                                                                                                               |
+| `skills/list`, `skills/get`         | Scan, load missing or changed headers, walk the skills on the page and hash new or changed files                                                                                                   |
+| Keyword search                      | Scan and score complete metadata, then return short excerpts                                                                                                                                       |
+| Direct flat lookup                  | Probe exact names in priority order, starting with the last root. On a miss, scan everything and load the headers to compare their names. Then suggest close names, or list what an agent may use. |
+| Direct recursive lookup             | Rescan so new groups and ancestor manifests take effect immediately                                                                                                                                |
+| `get_skill`                         | Read the current prompt from its resolved location                                                                                                                                                 |
+| `list_skill_files`                  | Check links in one directory and look up ordinary file sizes for the requested page                                                                                                                |
+| `get_skill_file`                    | Read a bounded UTF-8 file through a checked file handle                                                                                                                                            |
 
 Direct requests in the same turn share a set of names. A pending full scan
 takes priority. Otherwise the loader indexes each flat root by its directory

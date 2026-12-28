@@ -32,6 +32,20 @@ function entry(name: string, { frontmatter, files }: SkillManifest): Skill {
   };
 }
 
+/** Why clients would refuse some of the skills, by the path of each. */
+export async function refusedSkills(
+  loader: SkillLoader
+): Promise<Map<string, string>> {
+  const manifests = new ManifestReader();
+  const reasons = new Map<string, string>();
+  await mapConcurrent(await loader.listNativeSkills(), ({ offered, path }) =>
+    manifests.read(offered, path).catch((error: Error) => {
+      reasons.set(path, error.message);
+    })
+  );
+  return reasons;
+}
+
 type Position = { rank: number; name: string };
 
 /**
@@ -76,14 +90,15 @@ export function registerNativeSkills(server: Server, loader: SkillLoader) {
     { params: ListSkillsRequestParamsSchema },
     async ({ cursor }) => {
       const after = isAfter(cursor);
-      const rest = (await loader.listSkillLocations()).filter(after);
+      const rest = (await loader.listNativeSkills()).filter(after);
       const page = rest.slice(0, DEFAULT_LIMIT);
       const last = page.at(-1);
-      const skills = await mapConcurrent(page, async ({ name, path }) => {
+      const skills = await mapConcurrent(page, async (skill) => {
         try {
-          return entry(name, await manifests.read(name, path));
+          const { offered, path } = skill;
+          return entry(offered, await manifests.read(offered, path));
         } catch (error) {
-          leaveOut(name, error);
+          leaveOut(skill.name, error);
         }
       });
       return {
@@ -102,18 +117,17 @@ export function registerNativeSkills(server: Server, loader: SkillLoader) {
     { params: GetSkillRequestParamsSchema },
     async ({ uri }) => {
       const { name, relative } = parseSkillUri(uri);
-      const location =
-        relative === "SKILL.md"
-          ? await loader.getSkillLocation(name).catch(() => undefined)
-          : undefined;
-      if (!location) throw invalidParams(`No skill is served at ${uri}`);
-      const manifest = await manifests
-        .read(name, location.path)
-        .catch((error) => {
-          throw invalidParams(
-            `"${name}" is not offered as a native skill: ${(error as Error).message}`
-          );
-        });
+      const skill =
+        relative === "SKILL.md" &&
+        (await loader.listNativeSkills()).find(
+          ({ offered }) => offered === name
+        );
+      if (!skill) throw invalidParams(`No skill is served at ${uri}`);
+      const manifest = await manifests.read(name, skill.path).catch((error) => {
+        throw invalidParams(
+          `"${name}" is not offered as a native skill: ${(error as Error).message}`
+        );
+      });
       return { skill: entry(name, manifest), ...UNCACHED };
     }
   );

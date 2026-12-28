@@ -262,7 +262,7 @@ describe("skill catalog", () => {
   });
 
   it("forgets the old exact key after a case-only rename", async () => {
-    await write("Example");
+    await write("Example", undefined, undefined, "Title");
     await loader.loadSkill("Example");
     await fs.rename(path.join(first, "Example"), path.join(first, "example"));
     await expect(loader.getSkillLocation("Example")).rejects.toThrow(
@@ -282,7 +282,9 @@ describe("skill catalog", () => {
       await loader.loadSkill("alias");
       await fs.rename(path.join(first, "alias"), path.join(first, "original"));
       await fs.symlink(first, path.join(first, "alias"));
-      await expect(loader.loadSkill("alias")).rejects.toThrow("not found");
+      // The header still has the old name. The root itself is never a skill.
+      expect((await loader.loadSkill("alias")).name).toBe("original");
+      await expect(loader.loadSkill("Root")).rejects.toThrow("not found");
     }
   );
 
@@ -582,16 +584,67 @@ describe("skill catalog", () => {
     "Release Notes",
     "release_notes",
   ])(
-    "suggests the right key for %s without loading a near match",
+    "suggests the right key for %s instead of loading a near match",
     async (requested) => {
       await write("release-notes");
-      const opened = vi.spyOn(fs, "open");
       await expect(loader.loadSkill(requested)).rejects.toThrow(
         'Did you mean "release-notes"?'
       );
-      expect(opened).not.toHaveBeenCalled();
     }
   );
+
+  it("suggests the name in the header of a skill too", async () => {
+    await write("hf-cli", "Hub", first, "hugging-face-cli");
+    await write("reviewer", "Reviews", first, "Code Reviewer");
+    await write("path", "Refers to a file", first, "a/b/skill");
+    for (const [requested, name] of [
+      ["hugging-face-cil", "hugging-face-cli"],
+      ["code-reviewer", "Code Reviewer"],
+    ])
+      await expect(loader.loadSkill(requested)).rejects.toThrow(
+        `Did you mean "${name}"?`
+      );
+    await expect(loader.loadSkill("a-b-skill")).rejects.toThrow("Available");
+  });
+
+  it("finds a skill by the name in its header, after all directory names", async () => {
+    await write("hf-cli", "Hub", first, "hugging-face-cli");
+    await write("reviewer", "Reviews", first, "Code Reviewer");
+    const both = { name: "hf-cli", title: "hugging-face-cli" };
+    expect(await loader.loadSkill("hugging-face-cli")).toMatchObject(both);
+    expect(await loader.loadSkill("hf-cli")).toMatchObject(both);
+    expect(await loader.getSkillMetadata("Code Reviewer")).toMatchObject({
+      description: "Reviews",
+    });
+    expect(
+      (await loader.readSkillFile("hugging-face-cli", "SKILL.md")).content
+    ).toContain("Private body: Hub");
+    await expect(loader.loadSkill("code reviewer")).rejects.toThrow(
+      'Skill "code reviewer" not found.'
+    );
+
+    // The directory with the higher priority comes first, then the first name.
+    await write("b-copy", "b", last, "hugging-face-cli");
+    await write("c-copy", "c", last, "hugging-face-cli");
+    const named = async () => (await loader.loadSkill("hugging-face-cli")).name;
+    expect(await named()).toBe("b-copy");
+    await write("hugging-face-cli", "Renamed", first, "Other");
+    expect(await named()).toBe("hugging-face-cli");
+    const recursive = new SkillLoader([first, last], { recursive: true });
+    expect((await recursive.loadSkill("Code Reviewer")).name).toBe("reviewer");
+  });
+
+  it("accepts either way to store an accented letter", async () => {
+    // Finder stores "é" in a directory name as two characters.
+    const decomposed = "cafe\u0301-notes";
+    const composed = "caf\u00e9-notes";
+    await write(decomposed, "Coffee", first, "Reuni\u00e3o");
+    for (const name of [composed, decomposed, "Reuni\u00e3o", "Reunia\u0303o"])
+      expect(await loader.loadSkill(name)).toMatchObject({
+        description: "Coffee",
+        path: path.join(first, decomposed),
+      });
+  });
 
   it("prioritizes matching spelling and limits suggestions using Unicode characters", () => {
     expect(

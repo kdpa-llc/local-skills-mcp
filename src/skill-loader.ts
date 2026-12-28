@@ -3,7 +3,12 @@ import {
   normalizeSkillPath,
   readFileInsideSkill,
 } from "./skill-files.js";
-import { foldSkillText, isSkillName, similarSkillNames } from "./skill-name.js";
+import {
+  foldSkillText,
+  isKebabCase,
+  isSkillName,
+  similarSkillNames,
+} from "./skill-name.js";
 import { DEFAULT_LIMIT, makePage, pageSize } from "./pagination.js";
 import path from "path";
 import {
@@ -42,10 +47,8 @@ import type {
   SkillSearchPage,
 } from "./types.js";
 
-async function summarize(
-  name: string,
-  skill: DiscoveredSkill
-): Promise<SkillSummary> {
+async function summarize(skill: DiscoveredSkill): Promise<SkillSummary> {
+  const { name, source } = skill;
   const mark = { disableModelInvocation: true };
   let content = "";
   try {
@@ -58,7 +61,7 @@ async function summarize(
         .replace(/\s+/g, " ")
         .trim()
         .normalize("NFC"),
-      source: skill.source,
+      source,
       ...(metadata.disableModelInvocation && mark),
     };
   } catch {
@@ -68,20 +71,26 @@ async function summarize(
       name,
       title: "",
       description: "",
-      source: skill.source,
+      source,
       ...(isOnRequest(content) && mark),
     };
   }
 }
 
-function readSummary([name, skill]: [
-  string,
-  DiscoveredSkill,
-]): Promise<SkillSummary> {
+function readSummary(skill: DiscoveredSkill): Promise<SkillSummary> {
   // Overlapping searches share the same read and single-line summary.
-  skill.summary ??= summarize(name, skill);
+  skill.summary ??= summarize(skill);
   return skill.summary;
 }
+
+function sortedByName(registry: SkillRegistry): DiscoveredSkill[] {
+  return Array.from(registry.values()).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+}
+
+/** The same text can be stored with "é" as one or as two characters. */
+const composed = (name: string) => name.normalize("NFC");
 
 /**
  * Manages skill discovery and loading across multiple directories.
@@ -153,8 +162,51 @@ export class SkillLoader {
     return (await result).get(name);
   }
 
+  /** Directories with a higher rank take priority and come first. */
+  private ranked(registry: SkillRegistry) {
+    return Array.from(registry.values())
+      .map((skill) => ({
+        skill,
+        rank: this.skillsPaths.lastIndexOf(skill.source),
+      }))
+      .sort(
+        (a, b) => b.rank - a.rank || a.skill.name.localeCompare(b.skill.name)
+      );
+  }
+
+  /**
+   * Skills by the name in their header, if it differs from the directory name.
+   * A name that several skills want goes to a directory first, and then to the
+   * first of them.
+   */
+  private async byHeaderName(registry: SkillRegistry) {
+    const taken = new Set(Array.from(registry.keys(), composed));
+    const names = new Map<string, DiscoveredSkill>();
+    const ranked = this.ranked(registry);
+    const summaries = await mapConcurrent(ranked, ({ skill }) =>
+      readSummary(skill)
+    );
+    for (const [i, { title }] of summaries.entries()) {
+      const name = composed(title.trim());
+      if (name && !taken.has(name)) names.set(name, ranked[i].skill);
+      taken.add(name);
+    }
+    return names;
+  }
+
+  /**
+   * Claude Code calls a skill by its directory or by the name in its header.
+   * Finder can store the "é" of a directory name as two characters.
+   */
+  private async findByOtherName(skillName: string, registry: SkillRegistry) {
+    const name = composed(skillName);
+    for (const [directory, skill] of registry)
+      if (composed(directory) === name) return skill;
+    return (await this.byHeaderName(registry)).get(name);
+  }
+
   /** Grouped skills can be hidden by a new SKILL.md at any ancestor. */
-  private async resolveSkillInfo(skillName: string): Promise<SkillLocation> {
+  private async resolveSkillInfo(skillName: string): Promise<DiscoveredSkill> {
     if (
       !this.options.recursive &&
       !this.discovering &&
@@ -166,13 +218,15 @@ export class SkillLoader {
 
     // Full discovery supplies suggestions on a miss and is required for groups.
     const registry = await this.refresh();
-    const location = registry.get(skillName);
-    if (!location) {
+    const skill =
+      registry.get(skillName) ??
+      (await this.findByOtherName(skillName, registry));
+    if (!skill) {
       throw new Error(
         `Skill ${JSON.stringify(skillName)} not found. ${await this.describeAvailableSkills(skillName, registry)}`
       );
     }
-    return location;
+    return skill;
   }
 
   /**
@@ -188,12 +242,17 @@ export class SkillLoader {
       return `No skills were discovered in: ${this.skillsPaths.join(", ") || "(no directories configured)"}`;
     }
 
-    const suggestions = similarSkillNames(requested, available);
+    const titles = (await this.byHeaderName(registry)).keys();
+    const suggestions = similarSkillNames(requested, [
+      ...available,
+      ...Array.from(titles).filter(isSkillName),
+    ]);
     if (suggestions.length)
       return `Did you mean ${suggestions.map((name) => JSON.stringify(name)).join(" or ")}?`;
 
     const MAX_LISTED = 25;
-    const listed = (await mapConcurrent(Array.from(registry), readSummary))
+    const skills = Array.from(registry.values());
+    const listed = (await mapConcurrent(skills, readSummary))
       .filter(offeredToAgents)
       .map(({ name }) => name)
       .sort()
@@ -245,7 +304,7 @@ export class SkillLoader {
    * Loads the SKILL.md file, parses YAML frontmatter, and validates metadata.
    * Skills are always read fresh to support hot reload of content changes.
    *
-   * @param skillName - The name of the skill to load
+   * @param skillName - The directory name of the skill, or the name in its header
    * @returns Promise resolving to the complete Skill object
    * @throws {Error} If skill is not found in registry or file cannot be loaded/parsed
    *
@@ -278,12 +337,12 @@ export class SkillLoader {
     try {
       // Load and parse SKILL.md fresh from disk
       const document = parseSkillDocument(await readSkillText(skillFilePath));
-      const metadata = skillMetadata(document, skillName);
+      const metadata = skillMetadata(document, skillInfo.name);
 
       const skill: Skill = {
         // The registry is keyed on directory name, so that is the identity a
         // caller can feed back to get_skill. The frontmatter name is a label.
-        name: skillName,
+        name: skillInfo.name,
         title: metadata.name,
         description: metadata.description,
         content: document.body,
@@ -332,7 +391,7 @@ export class SkillLoader {
     try {
       const content = await readSkillPrefix(skillFilePath);
       return {
-        ...skillMetadata(parseSkillDocument(content), skillName),
+        ...skillMetadata(parseSkillDocument(content), skillInfo.name),
         source: skillInfo.source,
       };
     } catch (error) {
@@ -375,24 +434,44 @@ export class SkillLoader {
    * @internal
    */
   async listSkillLocations(): Promise<
-    (SkillLocation & { name: string; revision: string; rank: number })[]
+    (SkillLocation & { name: string; revision: string })[]
   > {
-    return Array.from(await this.refresh())
-      .map(([name, { path, source, revision }]) => ({
+    return this.ranked(await this.refresh()).map(
+      ({ skill: { name, path, source, revision } }) => ({
         name,
         path,
         source,
         revision,
-        rank: this.skillsPaths.lastIndexOf(source),
-      }))
-      .sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name));
+      })
+    );
+  }
+
+  /**
+   * Every skill in the same order, with the name that a client can offer it
+   * under as its own. Clients require the name in the header, so that is used
+   * unless another skill has it.
+   *
+   * @internal
+   */
+  async listNativeSkills(): Promise<
+    { name: string; path: string; rank: number; offered: string }[]
+  > {
+    const registry = await this.refresh();
+    const names = new Map<string, string>();
+    for (const [name, { path }] of await this.byHeaderName(registry))
+      if (isKebabCase(name)) names.set(path, name);
+    return this.ranked(registry).map(({ skill: { name, path }, rank }) => ({
+      name,
+      path,
+      rank,
+      offered: names.get(path) ?? name,
+    }));
   }
 
   /** Sorted metadata without prompt bodies. Malformed entries have empty titles and descriptions. */
   async listSkillSummaries(): Promise<SkillSummary[]> {
     const registry = await this.refresh();
-    const entries = Array.from(registry).sort(([a], [b]) => a.localeCompare(b));
-    const skills = await mapConcurrent(entries, readSummary);
+    const skills = await mapConcurrent(sortedByName(registry), readSummary);
     return skills.map((skill) => ({ ...skill }));
   }
 
@@ -430,13 +509,20 @@ export class SkillLoader {
     if (!phrase && mode !== "any")
       throw new Error("A query is required for all or phrase matching");
     const registry = await this.refresh();
-    const entries = Array.from(registry);
-    if (phrase || forAgent) {
-      let skills = await mapConcurrent(entries, readSummary);
-      if (forAgent) skills = skills.filter(offeredToAgents);
+    if (phrase) {
+      const all = await mapConcurrent(
+        Array.from(registry.values()),
+        readSummary
+      );
+      const skills = forAgent ? all.filter(offeredToAgents) : all;
       // Ranked results sort by relevance and break ties by name.
-      if (phrase) return rankedPage(skills, phrase, offset, size, mode);
-      skills.sort((a, b) => a.name.localeCompare(b.name));
+      return rankedPage(skills, phrase, offset, size, mode);
+    }
+
+    const sorted = sortedByName(registry);
+    if (forAgent) {
+      const all = await mapConcurrent(sorted, readSummary);
+      const skills = all.filter(offeredToAgents);
       return makePage(
         skills.slice(offset, offset + size).map((skill) => searchResult(skill)),
         skills.length,
@@ -444,13 +530,14 @@ export class SkillLoader {
       );
     }
 
-    // With no ranking to do, open only the files on the requested page.
-    entries.sort(([a], [b]) => a.localeCompare(b));
-    const page = entries.slice(offset, offset + size);
-    const summaries = await mapConcurrent(page, readSummary);
+    // With nothing to rank or leave out, open only the files on the page.
+    const page = await mapConcurrent(
+      sorted.slice(offset, offset + size),
+      readSummary
+    );
     return makePage(
-      summaries.map((skill) => searchResult(skill)),
-      entries.length,
+      page.map((skill) => searchResult(skill)),
+      sorted.length,
       offset
     );
   }

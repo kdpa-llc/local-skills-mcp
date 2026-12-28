@@ -5,6 +5,7 @@ import {
   readSkillPrefix,
   type SkillDocument,
 } from "./skill-document.js";
+import { isKebabCase } from "./skill-name.js";
 
 /** Fields in the Agent Skills format, https://agentskills.io/specification. */
 const STANDARD_FIELDS = new Set([
@@ -105,7 +106,7 @@ export function validateSkillContent(
     if (name.length > 64) {
       errors.push("Skill name must be 64 characters or fewer");
     }
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
+    if (!isKebabCase(name)) {
       errors.push(
         "Skill name must be kebab-case (lowercase letters, numbers, hyphens)"
       );

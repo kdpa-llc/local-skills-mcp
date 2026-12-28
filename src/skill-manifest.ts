@@ -62,6 +62,7 @@ export class ManifestReader {
   private hashed = new Map<string, Map<string, HashedFile>>();
 
   /**
+   * @param name - The name that the skill is offered under
    * @throws {Error} With a reason that names no path outside the skill, if a
    *   client would refuse the skill
    */
@@ -116,7 +117,7 @@ export class ManifestReader {
     const { frontmatter } = header;
     if (frontmatter.name !== name)
       throw new SkillProblem(
-        `its name "${frontmatter.name}" differs from its directory`
+        `another skill already has its name "${frontmatter.name}"`
       );
     return { frontmatter, files };
   }

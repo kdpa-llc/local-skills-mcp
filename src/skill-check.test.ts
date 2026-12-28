@@ -49,6 +49,24 @@ describe("catalog check", () => {
     });
   });
 
+  it("does not mind a different name in the header, unless it is taken", async () => {
+    const [first, second] = [shared, path.join(shared, "other")];
+    await fs.mkdir(second);
+    for (const dir of [path.join(first, "test"), second])
+      await fs.writeFile(
+        path.join(dir, "SKILL.md"),
+        valid.replace("name: test", "name: tester")
+      );
+    const report = await checkSkills([shared], { nativeSkills: true });
+    expect(report.skills.map(({ warnings }) => warnings)).toEqual([
+      [expect.stringContaining('"tester" differs from its directory "other"')],
+      [
+        expect.stringContaining('"tester" differs from its directory "test"'),
+        'Not offered as a native skill: another skill already has its name "tester"',
+      ],
+    ]);
+  });
+
   it("validates the winning file, reports shadowed paths, and keeps warnings advisory", async () => {
     await fs.writeFile(path.join(shared, "test", "SKILL.md"), "broken");
     await fs.writeFile(path.join(project, "test", "SKILL.md"), withWarnings);

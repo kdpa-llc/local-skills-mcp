@@ -116,6 +116,8 @@ async function selectedEntries(
 }
 
 export interface DiscoveredSkill extends SkillLocation {
+  /** The directory name, which is also the key in the registry. */
+  name: string;
   revision: string;
   summary?: Promise<SkillSummary>;
 }
@@ -237,6 +239,7 @@ export async function scanSkills(
           unchanged
             ? known
             : {
+                name: probe.name,
                 path: probe.child,
                 source: root,
                 revision: probe.revision,
