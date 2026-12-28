@@ -10,18 +10,32 @@ on:
   # Lets a release be retried without an empty commit. Needed whenever a run
   # failed for a reason outside the code — an expired RELEASE_TOKEN or missing
   # npm credentials — where the fix is a settings change, not a push.
+  # Started for a version tag, it uploads that version to npm instead.
   workflow_dispatch:
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
-  id-token: write
+  contents: read
 
 jobs:
+  # npm keeps a published version forever, so check it on every system first.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
   release:
     name: Release
+    needs: ci
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    env:
+      # Trusted publishing adds this proof of origin by itself. A token doesn't.
+      NPM_CONFIG_PROVENANCE: true
 
     steps:
       # Runs before checkout so a credential problem is reported as itself.
@@ -62,15 +76,14 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: "lts/*"
-          cache: "npm"
+          # npm advises against a cache in a job that publishes.
+          package-manager-cache: false
           # Required for either npm auth path:
           #  - Trusted publishing (OIDC): npm >= 11.5.1 uses the id-token
           #    permission declared above once a trusted publisher for this
           #    workflow is configured on npmjs.com. No secret involved.
-          #  - NPM_TOKEN: semantic-release writes its own .npmrc from the
-          #    NPM_TOKEN env var set on the Release step.
-          # publish.yml already used OIDC; release.yml did not set a registry,
-          # so the two publish paths disagreed about how they authenticate.
+          #  - A token: this writes an .npmrc that reads NODE_AUTH_TOKEN, and
+          #    with it semantic-release ignores the usual NPM_TOKEN.
           registry-url: "https://registry.npmjs.org"
 
       # Pin npm so every workflow resolves the lockfile identically. Node 22
@@ -81,26 +94,28 @@ jobs:
       - name: Pin npm
         run: npm install -g npm@11
 
+      # This job can write to the repository and to npm, so run no code of a
+      # dependency just because it is installed.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Verify the integrity of provenance attestations and registry signatures for installed dependencies
         run: npm audit signatures
 
-      - name: Run linter
-        run: npm run lint
-
-      - name: Run type check
-        run: npm run typecheck
-
       - name: Build
         run: npm run build
 
-      - name: Run tests
-        run: npm test
-
       - name: Release
+        if: github.ref_type == 'branch'
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npx semantic-release
+
+      # semantic-release pushes the tag first. If the upload to npm fails after
+      # that, it finds nothing new to release the next time.
+      - name: Upload the tagged version to npm
+        if: github.ref_type == 'tag'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public
