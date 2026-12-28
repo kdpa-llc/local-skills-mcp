@@ -1,15 +1,15 @@
-name: Publish to npm and MCP Registry
+name: Publish to MCP Registry
 
 on:
-  # semantic-release opens a draft and then publishes it. GitHub never sends
-  # "created" for a draft, so only "published" starts this workflow.
+  # Release publishes the GitHub release after the npm package. A draft that is
+  # published later sends "published", but never "created".
   release:
     types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write # Proves this repository's identity to npm and the MCP Registry
+  id-token: write # Proves this repository's identity to the MCP Registry
 
 jobs:
   publish:
@@ -21,63 +21,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
-
-      # Pin npm so every workflow resolves the lockfile identically. Node 22
-      # bundles npm 10 and Node 24 bundles npm 11, and the two disagree about
-      # lockfile resolution - which is how a desync stayed invisible while half
-      # the CI matrix was red and this path stayed green. npm 11 is also the
-      # floor for trusted publishing (>= 11.5.1).
-      - name: Pin npm
-        run: npm install -g npm@11
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Run tests
-        run: |
-          npm test
-          node --test scripts/package.test.mjs
-
       - name: Generate the MCP Registry manifest from the package metadata
-        run: npm run generate:server-json
-
-      # Release runs @semantic-release/npm before creating the GitHub release.
-      # Check the exact version, including prereleases, before attempting a
-      # second publish. A registry or metadata error must stop both steps.
-      - name: Check for an existing npm publication
-        id: npm_status
-        shell: bash
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: |
-          set -euo pipefail
-          package_name=$(node -p 'encodeURIComponent(require("./package.json").name)')
-          decision=$(
-            curl --fail --silent --show-error --retry 3 --max-time 20 \
-              "https://registry.npmjs.org/$package_name" |
-              node scripts/check-npm-version.mjs
-          )
-          printf '%s\n' "$decision" >> "$GITHUB_OUTPUT"
-
-      # Only a manual run may publish to npm. Release has already done it when a
-      # release event arrives, but npm can take minutes to show the version, so
-      # "missing" does not mean unpublished yet.
-      - name: Publish to npm (with OIDC trusted publishing)
-        if: github.event_name == 'workflow_dispatch' && steps.npm_status.outputs.publish == 'true'
-        run: npm publish --provenance --access public
-        # No NODE_AUTH_TOKEN needed - uses OIDC for authentication
-        # Provenance attestations are generated automatically
-        # Note: Trusted publishing must be configured on npmjs.com first:
-        # 1. Go to package settings on npmjs.com
-        # 2. Add trusted publisher: kdpa-llc/local-skills-mcp/.github/workflows/publish.yml
+        run: node scripts/generate-server-json.js
 
       # Update both values together. The checksum is in the release's
       # registry_<version>_checksums.txt.

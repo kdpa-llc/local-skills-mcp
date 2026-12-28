@@ -11,7 +11,7 @@
 [![Node][node-badge]][nodejs]
 [![MCP][mcp-badge]][mcp-protocol]
 
-[![CI][ci-badge]][ci-workflow]
+[![Release][release-badge]][release-workflow]
 [![codecov][codecov-badge]][codecov]
 [![CodeQL][codeql-badge]][codeql-workflow]
 
@@ -463,8 +463,8 @@ Made with ❤️ by KDPA
 
 <!-- CI/CD Badges -->
 
-[ci-badge]: https://github.com/kdpa-llc/local-skills-mcp/actions/workflows/ci.yml/badge.svg
-[ci-workflow]: https://github.com/kdpa-llc/local-skills-mcp/actions/workflows/ci.yml
+[release-badge]: https://github.com/kdpa-llc/local-skills-mcp/actions/workflows/release.yml/badge.svg
+[release-workflow]: https://github.com/kdpa-llc/local-skills-mcp/actions/workflows/release.yml
 [codecov-badge]: https://codecov.io/gh/kdpa-llc/local-skills-mcp/branch/main/graph/badge.svg
 [codecov]: https://codecov.io/gh/kdpa-llc/local-skills-mcp
 [codeql-badge]: https://github.com/kdpa-llc/local-skills-mcp/actions/workflows/codeql.yml/badge.svg

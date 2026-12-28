@@ -4,9 +4,9 @@ This directory contains utility scripts for the project.
 
 ## generate-server-json.js
 
-Generate the registry manifest from `package.json`. The release and publish
-workflows use the same generator for the npm identifier, MCP name, description
-and version.
+Generate the registry manifest from `package.json`, with the npm identifier, MCP
+name, description and version. The
+[Publish workflow](../.github/workflows/publish.yml) uses it.
 
 ```bash
 # Preview JSON only. Leaves any existing file intact.
@@ -17,18 +17,6 @@ npm run generate:server-json
 
 `server.json` is ignored by Git. Test the generator in a temporary project
 with `node --test scripts/package.test.mjs`.
-
-## check-npm-version.mjs
-
-The [Publish workflow](../.github/workflows/publish.yml) pipes the public
-npm package metadata into this script. It compares the release tag, package
-identity and manifest fields with the exact version in the checkout. Only a
-manual run uploads a missing version to npm. Invalid metadata stops the job.
-A missing prerelease belongs to the Release workflow.
-
-Run `node --test scripts/package.test.mjs` for offline fixtures covering
-manual retries, prereleases and failed lookups. See the
-[publishing guide](../PUBLISHING.md#recover-a-registry-update) for recovery.
 
 ## verify-links.js
 

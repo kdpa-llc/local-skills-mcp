@@ -2,7 +2,7 @@ name: CodeQL
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   # Unfiltered so stacked PRs are scanned too. See ci.yml.
   pull_request:
   schedule:
