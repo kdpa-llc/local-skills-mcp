@@ -1056,15 +1056,15 @@ describe("get_skill name round-trip", () => {
 
     expect(result.content[0].text).toContain("# Skill: plain-skill");
     expect(result.content[0].text).not.toContain("**Title:**");
-    expect(result.content[0].text).toContain(`**Path:** ${matching}`);
+    expect(result.content[0].text).toContain(`**Path:** ${matching}\n\n---\n`);
   });
 
-  it("should fill in the skill's folder for agents other than Claude Code", async () => {
+  it("should tell what the skill needs and fill in its folder", async () => {
     const folder = path.join(skillsDir, "with-script");
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(
       path.join(folder, "SKILL.md"),
-      "---\nname: with-script\ndescription: Runs a script.\n---\n\nRun ${CLAUDE_SKILL_DIR}/run.sh $ARGUMENTS\n"
+      "---\nname: with-script\ndescription: Runs a script.\ncompatibility: Needs git 2.40.\n---\n\nRun ${CLAUDE_SKILL_DIR}/run.sh $ARGUMENTS\n"
     );
 
     server = new LocalSkillsServer([skillsDir]);
@@ -1076,6 +1076,9 @@ describe("get_skill name round-trip", () => {
 
     expect(result.content[0].text).toMatch(/\nRun .+\/run\.sh \$ARGUMENTS$/);
     expect(result.content[0].text).toContain(`Run ${folder}/run.sh`);
+    expect(result.content[0].text).toContain(
+      `**Path:** ${folder}\n**Compatibility:** Needs git 2.40.\n\n---\n`
+    );
   });
 });
 

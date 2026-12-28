@@ -18,6 +18,8 @@ export interface Skill {
   content: string;
   path: string;
   source: string; // Which directory the skill came from
+  /** What the skill needs, such as programs or network access, if it says so. */
+  compatibility?: string;
   /** True when only a person may start the skill. Absent otherwise. */
   disableModelInvocation?: boolean;
 }

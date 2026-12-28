@@ -118,7 +118,7 @@ export function isOnRequest(content: string): boolean {
   }
 }
 
-const textOf = (value: unknown) =>
+export const textOf = (value: unknown) =>
   typeof value === "string" && value.trim() ? value : undefined;
 
 /**
