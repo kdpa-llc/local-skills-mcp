@@ -374,22 +374,20 @@ describe("skill catalog", () => {
     }
   );
 
-  it("does not split Unicode characters at either end of an excerpt", async () => {
-    const leading = "a".repeat(236) + "🌐" + "x".repeat(100);
-    const trailing =
-      "b".repeat(199) + "🌍" + "y".repeat(58) + " keyword " + "z".repeat(300);
-    await write("leading", leading);
-    await write("trailing", trailing);
-    const firstPage = await loader.searchSkills();
-    const [found] = await loader.searchSkills("keyword");
-    expect(firstPage[0].description).toBe("a".repeat(236) + "...");
-    expect(
-      found.description.startsWith("..." + "y".repeat(58) + " keyword")
-    ).toBe(true);
-    for (const item of [...firstPage, found]) {
-      expect(Buffer.from(item.description).toString()).toBe(item.description);
-      expect(item.description.length).toBeLessThanOrEqual(240);
-    }
+  it("does not split an emoji wherever it cuts a description", async () => {
+    // Each cut falls inside an emoji in at least one of them.
+    const emoji = "🌐".repeat(200);
+    await write("even", `${emoji} keyword ${emoji}`);
+    await write("odd", `a${emoji} keyword ${emoji}`);
+    const listed = await loader.searchSkills();
+    const found = await loader.searchSkills("keyword");
+    for (const { description } of listed)
+      expect(description).toMatch(/^a?🌐+\.\.\.$/u);
+    for (const { description } of found)
+      expect(description).toMatch(/^a?🌐+\.\.\.🌐+ keyword 🌐+\.\.\.$/u);
+    expect([listed.length, found.length]).toEqual([2, 2]);
+    for (const { description } of [...listed, ...found])
+      expect(description.length).toBeLessThanOrEqual(240);
   });
 
   it("keeps the hit visible when case conversion changes the text length", async () => {
@@ -436,9 +434,8 @@ describe("skill catalog", () => {
       "A Guide to Forms"
     );
     const [match] = await loader.searchSkills("endometriosis");
-    expect(match.description).toContain("endometriosis");
+    expect(match.description).toMatch(/^word .*\.\.\..* endometriosis$/);
     expect(match.description.length).toBeLessThanOrEqual(240);
-    expect(match.description.startsWith("...")).toBe(true);
     for (const query of [
       "A Guide to Forms",
       "forms",
