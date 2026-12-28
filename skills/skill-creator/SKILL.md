@@ -294,9 +294,11 @@ the resulting prompt locally with `--only-dir ./skills --show my-skill`.
      - macOS or Linux
      - A source checkout with the `vendor/anthropic-skills` submodule
        initialized. The npm tarball omits the Python runner.
-     - Python (`python3` or `python`)
+     - Python 3.10 or newer (`python3` or `python`)
      - Claude CLI (`claude`) with an authenticated session (OAuth)
-     - Eval set JSON file (pass `eval_set_path` or place it in a default location)
+     - Eval set JSON file, a list of
+       `{"query": "a request", "should_trigger": true}` (pass `eval_set_path` or
+       place it in a default location)
    - Typical inputs:
      - `skill_name` (required)
      - `eval_set_path` (optional, but required unless a default eval file is found)
@@ -308,6 +310,7 @@ the resulting prompt locally with `--only-dir ./skills --show my-skill`.
      - `trigger_threshold` (optional, defaults to 0.5)
      - `description_override` (optional, evaluate an alternate description without editing SKILL.md first)
      - `model` (optional)
+   - If the result starts with `warnings`, tell the user before relying on the scores.
 
 Recommended iteration cycle:
 

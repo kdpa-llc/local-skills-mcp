@@ -22,10 +22,12 @@ function install(...commands: string[]) {
   for (const command of commands)
     write(
       `bin/${command}`,
-      `#!/bin/sh\n[ "$1" = --version ] || eval "$RUN"\n`,
+      `#!/bin/sh\ncase "$1" in --version) ;; -c) exit "$OLD" ;; *) eval "$RUN" ;; esac\n`,
       0o755
     );
 }
+
+const QUESTIONS = '[{"query":"Explain this","should_trigger":true}]';
 
 function evaluate(run: string, input = {}, signal?: AbortSignal) {
   vi.stubEnv("RUN", run);
@@ -56,8 +58,9 @@ beforeEach(() => {
   );
   write(`${RUNNER_DIR}/scripts/run_loop.py`);
   write("skills/guide/SKILL.md");
-  write("evals/guide.json", "[]");
+  write("evals/guide.json", QUESTIONS);
   install("python3", "claude");
+  vi.stubEnv("OLD", "0");
   vi.stubEnv("PATH", `${at("bin")}:/usr/bin:/bin`);
   vi.stubEnv("TMPDIR", root);
   vi.stubEnv("OUT", at("out"));
@@ -98,6 +101,20 @@ describe("evaluation input", () => {
     expect(fs.existsSync(at("out"))).toBe(false);
   });
 
+  it.each([
+    ["no list", "is not valid JSON"],
+    ["{}", "needs a list with at least one question"],
+    ["[]", "needs a list with at least one question"],
+    [`${QUESTIONS.slice(0, -1)},{"query":"Do it"}]`, "Question 2"],
+    [QUESTIONS.replace("true", '"true"'), "Question 1"],
+    [QUESTIONS.replace("Explain this", " "), "Question 1"],
+    ["[null]", "Question 1"],
+  ])("starts nothing for the questions %s", async (questions, message) => {
+    write("evals/guide.json", questions);
+    await expect(evaluate(`echo ran > "$OUT"`)).rejects.toThrow(message);
+    expect(fs.existsSync(at("out"))).toBe(false);
+  });
+
   it("needs the script and, for its Python code, macOS or Linux", async () => {
     expect(hasEvaluator(root)).toBe(posix);
     if (!posix)
@@ -112,7 +129,7 @@ describe("evaluation input", () => {
 
 describe.runIf(posix)("an evaluation", () => {
   it("runs the script in a project folder of its own", async () => {
-    write("custom.json", "[]");
+    write("custom.json", QUESTIONS);
     const result = await evaluate(
       `{ printf '%s\\n' "$PYTHONPATH"; pwd; ls -a; printf '%s\\n' "$@"; } > "$OUT"
        echo '{"best_description":"best","scores":{"baseline":0.5}}'`,
@@ -202,8 +219,35 @@ describe.runIf(posix)("an evaluation", () => {
     ["echo out; echo problem >&2; exit 2", /code 2\. problem$/],
     ["echo out; exit 2", /code 2\. out$/],
     ["exit 1", /code 1\. No output\.$/],
+    ["kill -KILL $$", /ended by SIGKILL\. No output\.$/],
   ])("rejects %j", async (run, message) => {
     await expect(evaluate(run)).rejects.toThrow(message);
+  });
+
+  it("gives the script no input and does not wait for what it leaves behind", async () => {
+    await expect(evaluate("sleep 60 & cat; echo {}")).resolves.toEqual({});
+  });
+
+  it("says when sessions may have failed", async () => {
+    const answers = (first: number, second: number | null) =>
+      `echo '${JSON.stringify({
+        history: [
+          {
+            results: [{ triggers: first }],
+            test_results: second === null ? null : [{ triggers: second }],
+          },
+        ],
+      })}'`;
+    const { warnings } = await evaluate(
+      `for i in 1 2 3; do echo 'query failed: disk full' >&2; done; ${answers(0, 0)}`
+    );
+    expect(warnings).toEqual([
+      expect.stringContaining("No session used the skill"),
+      "query failed: disk full",
+    ]);
+    expect((await evaluate(answers(0, null))).warnings).toHaveLength(1);
+    for (const run of [answers(1, null), answers(0, 1)])
+      expect(await evaluate(run)).not.toHaveProperty("warnings");
   });
 
   it("looks for the evaluation set in several places", async () => {
@@ -213,7 +257,7 @@ describe.runIf(posix)("an evaluation", () => {
       return path.relative(root, fs.readFileSync(at("out"), "utf8").trim());
     };
     expect(await used()).toBe("evals/guide.json");
-    write("skills/guide/evals/eval-set.json", "[]");
+    write("skills/guide/evals/eval-set.json", QUESTIONS);
     expect(await used()).toBe("skills/guide/evals/eval-set.json");
     // A folder or a broken link cannot be the set. A link to a file can.
     fs.mkdirSync(at("skills/guide/eval-set.json"));
@@ -229,11 +273,20 @@ describe.runIf(posix)("an evaluation", () => {
     fs.rmSync(at("bin"), { recursive: true });
     vi.stubEnv("PATH", at("bin"));
     await expect(evaluate("echo {}")).rejects.toThrow(
-      "Missing requirements: Python (python3 or python), Claude CLI (claude)"
+      "Missing requirements: Python 3.10 or newer (python3 or python), Claude CLI (claude)"
     );
-    install("python", "claude");
+    install("python");
     vi.stubEnv("PATH", `${at("bin")}:/bin`);
+    await expect(evaluate("echo {}")).rejects.toThrow(
+      /requirements: Claude CLI \(claude\)$/
+    );
+    install("claude");
     await expect(evaluate("echo {}")).resolves.toEqual({});
+    install("python3");
+    vi.stubEnv("OLD", "1");
+    await expect(evaluate("echo {}")).rejects.toThrow(
+      /requirements: Python 3.10 or newer \(python3 or python\)$/
+    );
   });
 
   it("does not start when it was cancelled before", async () => {
@@ -256,6 +309,19 @@ describe.runIf(posix)("an evaluation", () => {
     await vi.waitFor(() => expect(isRunning(session)).toBe(false));
   });
 
+  it("kills a session that ignores the request to stop", async () => {
+    const controller = new AbortController();
+    const pending = evaluate(
+      `(trap "" TERM; exec sleep 60) & echo $! > "$OUT.part"; mv "$OUT.part" "$OUT"; wait`,
+      {},
+      controller.signal
+    );
+    const session = await sessionStarted();
+    controller.abort();
+    await expect(pending).rejects.toThrow("Evaluation cancelled.");
+    await vi.waitFor(() => expect(isRunning(session)).toBe(false), 4000);
+  });
+
   it.each(["SIGTERM", "SIGKILL"] as const)(
     "ends every session when the server gets %s",
     async (signal) => {
@@ -276,16 +342,4 @@ describe.runIf(posix)("an evaluation", () => {
       await vi.waitFor(() => expect(isRunning(session)).toBe(false));
     }
   );
-});
-it("kills a session that ignores the request to stop", async () => {
-  const controller = new AbortController();
-  const pending = evaluate(
-    `(trap "" TERM; exec sleep 60) & echo $! > "$OUT.part"; mv "$OUT.part" "$OUT"; wait`,
-    {},
-    controller.signal
-  );
-  const session = await sessionStarted();
-  controller.abort();
-  await expect(pending).rejects.toThrow("Evaluation cancelled.");
-  await vi.waitFor(() => expect(isRunning(session)).toBe(false), 4000);
 });

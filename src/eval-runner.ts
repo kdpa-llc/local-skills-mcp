@@ -27,10 +27,15 @@ export interface EvaluateSkillInput {
   description_override?: string;
 }
 
+interface Question {
+  /** How many sessions used the skill. */
+  triggers: number;
+}
+
 export interface EvaluateSkillResult {
-  best_description?: string;
-  scores?: Record<string, number>;
-  iteration_history?: unknown[];
+  /** Reasons to doubt the scores. The rest comes from the script. */
+  warnings?: string[];
+  history?: { results: Question[]; test_results: Question[] | null }[];
   [key: string]: unknown;
 }
 
@@ -54,30 +59,31 @@ export function hasEvaluator(repoRoot: string): boolean {
 }
 
 const PROBE_TIMEOUT = 5000;
+/** Fails in Python 3.9, which macOS ships and the script cannot use. */
+const IS_NEW_ENOUGH = "import sys; sys.exit(sys.version_info < (3, 10))";
 
 /** Look for both programs at the same time, without blocking other requests. */
 async function findPython(signal?: AbortSignal): Promise<string> {
-  async function probe(command: string) {
+  async function probe(command: string, ...args: string[]) {
     signal?.throwIfAborted();
     const ok = await new Promise<boolean>((resolve) => {
-      execFile(
-        command,
-        ["--version"],
-        { timeout: PROBE_TIMEOUT, signal },
-        (error) => resolve(!error)
+      execFile(command, args, { timeout: PROBE_TIMEOUT, signal }, (error) =>
+        resolve(!error)
       );
     });
     signal?.throwIfAborted();
     return ok && command;
   }
   const [python, claude] = await Promise.all([
-    probe("python3").then((found) => found || probe("python")),
-    probe("claude"),
+    probe("python3", "-c", IS_NEW_ENOUGH).then(
+      (found) => found || probe("python", "-c", IS_NEW_ENOUGH)
+    ),
+    probe("claude", "--version"),
   ]);
   if (python && claude && WORKS_HERE) return python;
   const missing = [
     ...(WORKS_HERE ? [] : ["macOS or Linux"]),
-    ...(python ? [] : ["Python (python3 or python)"]),
+    ...(python ? [] : ["Python 3.10 or newer (python3 or python)"]),
     ...(claude ? [] : ["Claude CLI (claude)"]),
   ];
   throw new Error(
@@ -99,7 +105,7 @@ function runScript(
   command: string[],
   options: { cwd: string; env: NodeJS.ProcessEnv },
   signal?: AbortSignal
-): Promise<string> {
+): Promise<{ output: string; problems: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(
       "/bin/sh",
@@ -123,22 +129,22 @@ function runScript(
     child.once("error", (error) =>
       reject(new Error(`Failed to start run_loop.py: ${error.message}`))
     );
-    child.once("close", (code) => {
-      const text = Buffer.concat(stdout).toString("utf8");
+    child.once("close", (code, endedBy) => {
+      const output = Buffer.concat(stdout).toString("utf8").trim();
+      const problems = Buffer.concat(stderr).toString("utf8").trim();
       if (signal?.aborted) return reject(new Error("Evaluation cancelled."));
-      if (code === 0) return resolve(text);
-      const details =
-        Buffer.concat(stderr).toString("utf8").trim() ||
-        text.trim() ||
-        "No output.";
-      reject(new Error(`run_loop.py exited with code ${code}. ${details}`));
+      if (code === 0) return resolve({ output, problems });
+      const end = endedBy
+        ? `was ended by ${endedBy}`
+        : `exited with code ${code}`;
+      const details = problems || output || "No output.";
+      reject(new Error(`run_loop.py ${end}. ${details}`));
     });
   });
 }
 
 /** The result can stand between progress logs, on one line or on several. */
-function parseResult(output: string): EvaluateSkillResult {
-  const text = output.trim();
+function parseResult(text: string): EvaluateSkillResult {
   const candidates = [
     text,
     text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1),
@@ -156,6 +162,50 @@ function parseResult(output: string): EvaluateSkillResult {
     }
   }
   throw new Error("The evaluation ended without a JSON result.");
+}
+
+/** For the script, a session that failed is one that did not use the skill. So
+ * without a working login, a skill gets a low score instead of an error. */
+function warningsFor({ history }: EvaluateSkillResult, problems: string) {
+  const used = history?.some(({ results, test_results }) =>
+    [...results, ...(test_results ?? [])].some(({ triggers }) => triggers)
+  );
+  return [
+    ...(used === false
+      ? [
+          "No session used the skill. Sessions that fail count like that too, so check that `claude -p hello` works.",
+        ]
+      : []),
+    ...new Set(problems.split("\n").filter(Boolean)),
+  ];
+}
+
+/** Each question starts at least one paid session, so find mistakes first. */
+function checkQuestions(file: string) {
+  let questions: unknown;
+  try {
+    questions = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`${file} is not valid JSON: ${(error as Error).message}`, {
+      cause: error,
+    });
+  }
+  if (!Array.isArray(questions) || !questions.length)
+    throw new Error(`${file} needs a list with at least one question`);
+  for (const [i, question] of questions.entries()) {
+    const { query, should_trigger } = (question ?? {}) as Record<
+      string,
+      unknown
+    >;
+    if (
+      typeof query !== "string" ||
+      !query.trim() ||
+      typeof should_trigger !== "boolean"
+    )
+      throw new Error(
+        `Question ${i + 1} in ${file} needs a "query" with text and a "should_trigger" of true or false`
+      );
+  }
 }
 
 function resolveSkillPath(input: EvaluateSkillInput, repoRoot: string): string {
@@ -269,6 +319,7 @@ export async function evaluateSkill(
     );
   const skillDir = resolveSkillPath(input, repoRoot);
   const evalSetPath = resolveEvalSetPath(input, repoRoot, skillDir);
+  checkQuestions(evalSetPath);
   const python = await findPython(input.signal);
   const model = input.model ?? process.env.EVALUATE_SKILL_MODEL ?? "sonnet";
   const command = [
@@ -309,12 +360,14 @@ export async function evaluateSkill(
       ...(process.env.PYTHONPATH ? [process.env.PYTHONPATH] : []),
     ].join(path.delimiter);
     const env = { ...process.env, PYTHONPATH };
-    const output = await runScript(
+    const { output, problems } = await runScript(
       command,
       { cwd: project, env },
       input.signal
     );
-    return parseResult(output);
+    const result = parseResult(output);
+    const warnings = warningsFor(result, problems);
+    return { ...(warnings.length && { warnings }), ...result };
   } finally {
     fs.rmSync(project, { recursive: true, force: true, maxRetries: 3 });
   }
