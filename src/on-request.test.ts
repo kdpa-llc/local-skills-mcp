@@ -111,9 +111,9 @@ describe("skills that only a person may start", () => {
     ).toContain("pass that exact name to get_skill");
   });
 
-  it("counts but does not name them when a skill is missing", async () => {
-    expect((await call("get_skill", { skill_name: "absent" })).text).toContain(
-      "Available skills: changelog, review (and 1 more)"
+  it("does not count or name them when a skill is missing", async () => {
+    expect((await call("get_skill", { skill_name: "absent" })).text).toBe(
+      'Error: Skill "absent" not found. Available skills: changelog, review'
     );
     // A person who names the skill can still make a typing mistake.
     expect((await call("get_skill", { skill_name: "Deploy" })).text).toContain(
