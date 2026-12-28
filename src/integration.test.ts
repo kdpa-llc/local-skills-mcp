@@ -158,7 +158,7 @@ This skill's directory name is not its frontmatter name.`
         expect(description!.indexOf("search_skills")).toBeLessThan(200);
         expect(description).toContain("- extra-39");
         expect(description).not.toContain("Long text.");
-        expect(description!.length).toBeLessThan(1300);
+        expect(description!.length).toBeLessThanOrEqual(1000);
       } finally {
         await small.close();
       }

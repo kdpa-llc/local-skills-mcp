@@ -323,7 +323,8 @@ Directories (later roots take precedence):
 MCP server (default when no command is selected):
   --compact           Keep get_skill description short instead of listing every skill
                       (env: LOCAL_SKILLS_COMPACT=1)
-  --menu-chars <n>    Shorten descriptions in the get_skill list to fit (default ${DEFAULT_MENU_CHARS})
+  --menu-chars <n>    Shorten the skill list to fit get_skill's description into
+                      this many characters (default ${DEFAULT_MENU_CHARS}, minimum 1000)
   --prompts           Offer skills in MCP prompt menus (env: LOCAL_SKILLS_PROMPTS=1)
   --resources         Offer skill documents and reference links (env: LOCAL_SKILLS_RESOURCES=1)
   --native-skills     Let clients such as Claude Code load skills as their own

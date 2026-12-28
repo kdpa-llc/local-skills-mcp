@@ -1,6 +1,6 @@
 import { DEFAULT_LIMIT } from "./pagination.js";
 import type { SkillLoader } from "./skill-loader.js";
-import { DEFAULT_MENU_CHARS, skillMenu } from "./skill-menu.js";
+import { DEFAULT_MENU_CHARS, menuDescription } from "./skill-menu.js";
 import {
   offeredToAgents,
   searchResult,
@@ -79,7 +79,8 @@ export function watchCatalog(
         loader.listSkillSummaries(),
         nativeSkills?.(),
       ]);
-      if (notify.tools) await update("tools", skillMenu(skills, menuChars));
+      if (notify.tools)
+        await update("tools", menuDescription(skills, menuChars));
       if (notify.prompts) await update("prompts", visiblePages(skills, false));
       if (notify.resources)
         await update(

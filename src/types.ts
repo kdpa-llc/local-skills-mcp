@@ -95,7 +95,7 @@ export interface SkillFilePage {
 export interface LocalSkillsServerOptions extends SkillLoaderOptions {
   /** Keep get_skill description short instead of listing every discovered skill. */
   compact?: boolean;
-  /** Size limit for the skill list in the get_skill description. Defaults to 16000. */
+  /** Size limit for the get_skill description, which lists the skills. Defaults to 16000. */
   menuChars?: number;
   /** Omit evaluate_skill and reject direct requests to run it. */
   noEval?: boolean;

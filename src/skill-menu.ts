@@ -12,6 +12,10 @@ const MIN_MENU_CHARS = 1000;
 /** Below this length a description no longer tells similar skills apart. */
 const MIN_DESCRIPTION_CHARS = 40;
 const MAX_DESCRIPTION_CHARS = 1024;
+/** Some clients cut long descriptions, so this comes before the list. */
+const ADVICE =
+  "Load the full instructions for a skill using its exact directory name. " +
+  "Call search_skills to find a skill by keyword.\n\n";
 
 export function menuSize(chars = DEFAULT_MENU_CHARS): number {
   if (!Number.isSafeInteger(chars) || chars < MIN_MENU_CHARS)
@@ -19,6 +23,14 @@ export function menuSize(chars = DEFAULT_MENU_CHARS): number {
       `--menu-chars must be an integer of at least ${MIN_MENU_CHARS}`
     );
   return chars;
+}
+
+/** The get_skill description, including its list, in at most `maxChars`. */
+export function menuDescription(
+  catalog: SkillSummary[],
+  maxChars: number
+): string {
+  return ADVICE + skillMenu(catalog, maxChars - ADVICE.length);
 }
 
 /**

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MENU_CHARS, menuSize, skillMenu } from "./skill-menu.js";
+import {
+  DEFAULT_MENU_CHARS,
+  menuDescription,
+  menuSize,
+  skillMenu,
+} from "./skill-menu.js";
 
 function catalog(count: number, description: string) {
   return Array.from({ length: count }, (_, i) => ({
@@ -57,6 +62,17 @@ describe("skill menu", () => {
           expect(menu.length).toBeLessThanOrEqual(limit);
           expect(menu).toContain("- skill-0000");
         }
+    }
+  );
+
+  it.each([1000, 4096, 16_000])(
+    "counts the advice above the list towards %i characters",
+    (limit) => {
+      const description = menuDescription(catalog(2000, ""), limit);
+      expect(description).toMatch(/^Load the full .* search_skills .*\n\n/);
+      expect(description.length).toBeLessThanOrEqual(limit);
+      // No room for one more name.
+      expect(description.length).toBeGreaterThan(limit - 14);
     }
   );
 

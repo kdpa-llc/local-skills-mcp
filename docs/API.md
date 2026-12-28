@@ -158,15 +158,15 @@ case, spaces, hyphens, underscores and simple typing mistakes. It never loads
 a suggested skill automatically. Retry with the exact directory name.
 
 In default mode, the tool description includes the current names and up to
-1024 characters of each description. If the list is longer than 16000
-characters, every description is cut to the same shorter length. If that is
-not enough, the list shows only names, and then only the names that fit with a
+1024 characters of each skill's description. If all of that is longer than 16000
+characters, every skill's description is cut to the same shorter length. If that
+is not enough, the list shows only names, and then only the names that fit with a
 count of the rest.
 
 The default suits Claude Code, which cuts a tool description at 16,384
 characters when it finds the tool through tool search. That is its usual
 setting. It cuts at 4,096 characters when tool search is off or the server is
-always loaded. Use `--menu-chars 3900` there, or `--compact`, or raise the cut
+always loaded. Use `--menu-chars 4096` there, or `--compact`, or raise the cut
 with `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`. See
 [Scale with MCP tool search](https://code.claude.com/docs/en/mcp#scale-with-mcp-tool-search).
 
