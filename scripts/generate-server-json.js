@@ -16,7 +16,7 @@ for (const key of ["name", "mcpName", "description", "version"]) {
 
 const manifest = {
   $schema:
-    "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+    "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   name: pkg.mcpName,
   description: pkg.description,
   version: pkg.version,

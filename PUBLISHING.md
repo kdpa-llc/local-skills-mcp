@@ -28,17 +28,20 @@ declarations, skill documents and setup guides. Review the staged files in
 
 ## Choose the release path
 
-| Workflow                                                         | When it runs                                | What it does                                                                                |
-| ---------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [Release](.github/workflows/release.yml)                         | Push to a release branch or manual dispatch | Checks the release credentials and dependencies, tests the build and runs semantic-release. |
-| [Publish to npm and MCP Registry](.github/workflows/publish.yml) | GitHub release creation or manual dispatch  | Checks the npm version, publishes a missing stable version, then calls the MCP publisher.   |
+| Workflow                                                         | When it runs                                | What it does                                                                                                                              |
+| ---------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| [Release](.github/workflows/release.yml)                         | Push to a release branch or manual dispatch | Checks the release credentials and dependencies, tests the build and runs semantic-release.                                               |
+| [Publish to npm and MCP Registry](.github/workflows/publish.yml) | A stable GitHub release or manual dispatch  | Waits for npm to show the version, then lists it in the MCP Registry. A manual run can also publish a stable version that npm is missing. |
 
-Release normally publishes to npm before it creates the GitHub release.
-Publish checks the public npm version history. When the exact version and
-manifest fields match, it skips the npm upload and continues to the MCP
-Registry. A mismatched release tag, conflicting metadata or failed lookup
-stops the job. Publish a missing prerelease through Release so it uses the
-right distribution tag.
+Release publishes to npm, then publishes the GitHub release. That starts
+Publish, which waits up to ten minutes for npm to show the version before it
+updates the MCP Registry. A mismatched release tag, conflicting metadata or
+failed lookup stops the job.
+
+Only a manual run of Publish uploads to npm, and only a stable version that is
+missing there. Publish a missing prerelease through Release so it uses the
+right distribution tag. Prereleases are not listed in the MCP Registry
+automatically, because it would show one as the latest version.
 
 ### Version and release notes
 
@@ -57,8 +60,14 @@ publishing, check the owner, repository and **workflow that actually runs the
 npm publish step** in the npm package settings. The workflow files alone do
 not establish the account's configuration.
 
+The MCP Registry login needs no secret. It uses the same OIDC identity, which
+covers only names under this repository's owner. Keep `mcpName` in
+`package.json` under `io.github.kdpa-llc/`. The registry also compares it with
+the `mcpName` inside the published npm version, so a new name needs a new
+release.
+
 Consult the [npm trusted publishing guide](https://docs.npmjs.com/trusted-publishers)
-and the [MCP Registry publishing guide](https://github.com/modelcontextprotocol/registry/blob/main/docs/guides/publishing/publish-server.md)
+and the [MCP Registry publishing guide](https://modelcontextprotocol.io/registry/github-actions)
 for the external service setup. Keep credentials out of manifests, logs and
 issues.
 
@@ -68,14 +77,15 @@ issues.
 2. Compare the exact release version on [npm](https://www.npmjs.com/package/local-skills-mcp)
    with the one used for the tag. For a prerelease, check the intended channel.
 3. Look up the `mcpName` from the released `package.json` in the registry.
-   The name in this checkout is `io.github.rkdpa/local-skills-mcp`. Check
-   the registry package identifier, version and stdio transport.
+   The name in this checkout is `io.github.kdpa-llc/local-skills-mcp`. Check
+   the registry package identifier, version and stdio transport. Version 0.2.1
+   is still listed under the older name, `io.github.rkdpa/local-skills-mcp`.
 
 ## Recover a registry update
 
 If npm succeeded but the registry step failed, first check that the registry
-entry is missing. Retry the failed Publish job for the same release. The npm
-check runs again and skips an existing version with matching metadata.
+entry is missing. Retry the failed Publish job for the same release. A retry
+accepts an identical version that is already listed.
 
 For a manual recovery, check out the exact release and compare its package
 metadata to the published version. From that checkout, run the following local
