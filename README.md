@@ -85,14 +85,14 @@ node dist/bin.js --only-dir ./skills --check
 ### 2. Connect an MCP client
 
 For clients that accept `mcpServers` JSON, add this entry. The example keeps
-tool descriptions short and disables the optional external evaluator.
+tool descriptions short.
 
 ```json
 {
   "mcpServers": {
     "local-skills": {
       "command": "local-skills-mcp",
-      "args": ["--compact", "--no-eval"]
+      "args": ["--compact"]
     }
   }
 }
@@ -187,7 +187,7 @@ See [file reads and pagination](docs/API.md#get_skill_file).
 | `list_skill_files` | List one folder without reading file contents. Pass `relative_path` to open a subdirectory. |
 | `get_skill_file`   | Read a UTF-8 reference. Set `max_bytes` to page through large files.                        |
 | `validate_skill`   | Check a single file, even if its YAML is malformed.                                         |
-| `evaluate_skill`   | Run the optional external evaluation loop from a configured source checkout.                |
+| `evaluate_skill`   | Run the optional external evaluation loop. Listed only in a source checkout that has it.    |
 
 Both lists accept `limit` (default 50, maximum 200) and zero-based `offset`.
 Repeat the same call with the returned `next_offset` until that field is absent.
@@ -242,7 +242,7 @@ See [native skills](docs/API.md#native-skills) for the details.
 For clients with a prompt menu, add `--prompts` to the server arguments and
 reconnect. Choose a skill by its directory name and optionally supply a
 `task`. The server returns the current instructions and task in a user
-message. This mode works alongside `--compact` and `--no-eval`. See the
+message. This mode works alongside `--compact`. See the
 [prompt API](docs/API.md#mcp-prompts).
 
 ### Keep a skill for direct requests
@@ -319,8 +319,7 @@ skills, discovery errors or an empty catalog. Warnings are advisory.
         "/path/to/team-skills",
         "--project-dirs",
         "--recursive",
-        "--compact",
-        "--no-eval"
+        "--compact"
       ]
     }
   }
@@ -347,7 +346,8 @@ and confirm the directory name you passed to `get_skill`.
 **What works offline?** Discovery, search, reading, checks and validation use
 the local filesystem. The optional evaluator uses Python, the skill-creator
 submodule, an authenticated Claude CLI and an eval set. The npm package omits
-the submodule. Evaluation can send data to a provider. See the
+the submodule, so the server does not offer the evaluator there. Evaluation can
+send data to a provider. See the
 [evaluation setup](docs/API.md#evaluate_skill) before using it.
 
 **Where can I get help?** See the [quick start](QUICK_START.md), [security

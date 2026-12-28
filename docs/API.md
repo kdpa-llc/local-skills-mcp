@@ -300,7 +300,8 @@ any other key and free-form titles.
 
 This optional tool starts an external evaluation. It requires a source checkout
 with the skill-creator submodule, Python, an authenticated Claude CLI and an
-evaluation set. The npm tarball does not ship the Python runner. Use
+evaluation set. The npm tarball does not ship the Python runner, so `tools/list`
+leaves the tool out there. Use
 `git submodule update --init vendor/anthropic-skills` in a source checkout to
 obtain it. A legacy runner may also require the Anthropic Python package and
 API-key authentication.

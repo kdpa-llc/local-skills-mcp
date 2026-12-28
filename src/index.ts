@@ -23,7 +23,7 @@ import { requireSkillName } from "./skill-name.js";
 import { formatFileList, formatSearchPage, pageDetails } from "./pagination.js";
 import { readReference, SkillLoader } from "./skill-loader.js";
 import { validateSkillFile } from "./skill-validator.js";
-import { evaluateSkill } from "./eval-runner.js";
+import { evaluateSkill, hasEvaluator } from "./eval-runner.js";
 import type { LocalSkillsServerOptions } from "./types.js";
 import { describeTools } from "./tool-definitions.js";
 import { menuSize, skillMenu } from "./skill-menu.js";
@@ -319,7 +319,12 @@ export class LocalSkillsServer {
         }
       }
 
-      return { tools: describeTools(getSkillDescription, this.noEval) };
+      return {
+        tools: describeTools(
+          getSkillDescription,
+          !this.noEval && hasEvaluator(REPO_ROOT)
+        ),
+      };
     });
 
     // Handle tool calls

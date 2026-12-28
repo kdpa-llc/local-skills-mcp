@@ -90,6 +90,11 @@ function findRunLoop(repoRoot: string): {
   return null;
 }
 
+/** An npm installation has no evaluation script, so the tool cannot work there. */
+export function hasEvaluator(repoRoot: string): boolean {
+  return findRunLoop(repoRoot) !== null;
+}
+
 const PROBE_TIMEOUT = 5000;
 const PYTHON_COMMANDS = ["python3", "python"];
 

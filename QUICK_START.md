@@ -82,19 +82,14 @@ additional folders in priority order.
 
 Replace `/absolute/path/to/project/skills` with the folder containing
 `release-notes`. Use a trusted folder. The example keeps the initial tool list
-small and leaves external evaluation disabled.
+small.
 
 ```json
 {
   "mcpServers": {
     "local-skills": {
       "command": "local-skills-mcp",
-      "args": [
-        "--only-dir",
-        "/absolute/path/to/project/skills",
-        "--compact",
-        "--no-eval"
-      ]
+      "args": ["--only-dir", "/absolute/path/to/project/skills", "--compact"]
     }
   }
 }
