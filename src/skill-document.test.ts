@@ -4,9 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   parseSkillDocument,
-  readSkillMetadata,
   readSkillText,
-  requireMetadata,
+  skillMetadata,
 } from "./skill-document.js";
 import { SkillLoader } from "./skill-loader.js";
 import { validateSkillContent, validateSkillFile } from "./skill-validator.js";
@@ -115,24 +114,28 @@ describe("SKILL.md across loading, listing, and validation", () => {
   it("stops after the first header chunk for a large prompt", async () => {
     await fs.writeFile(
       file,
-      `---\nname: guide\ndescription: ${description}\n---\n${"x".repeat(1024 * 1024)}`
+      `---\nname: guide\ndescription: ${description}\n---\n# Guide\n${"x".repeat(1024 * 1024)}`
     );
     const handle = await fs.open(file, "r");
     const reads = vi.spyOn(handle, "read");
     const fullReads = vi.spyOn(handle, "readFile");
     vi.spyOn(fs, "open").mockResolvedValueOnce(handle);
-    expect(await readSkillMetadata(file)).toEqual({ name, description });
+    expect(await loader.getSkillMetadata(name)).toEqual({
+      name,
+      description,
+      source: root,
+    });
     expect(reads).toHaveBeenCalledOnce();
     expect(reads.mock.calls[0][0]).toHaveLength(4096);
     expect(fullReads).not.toHaveBeenCalled();
     expect(handle.fd).toBe(-1);
   });
 
-  it("validates a large prompt without reading beyond its first body text", async () => {
+  it("validates a large prompt without reading beyond its first line", async () => {
     const header = `---\nname: guide\ndescription: ${description}\n---\n`;
     // A non-whitespace character starting in the last byte of a chunk.
     const blankLines = "\n".repeat(12287 - Buffer.byteLength(header));
-    const content = header + blankLines + "🌍" + "x".repeat(1024 * 1024);
+    const content = header + blankLines + "🌍\n" + "x".repeat(1024 * 1024);
     await fs.writeFile(file, content);
     const handle = await fs.open(file, "r");
     const reads = vi.spyOn(handle, "read");
@@ -160,10 +163,16 @@ describe("SKILL.md across loading, listing, and validation", () => {
     const full =
       header + "x".repeat(65536 - Buffer.byteLength(header) - 4) + "\n---";
     await fs.writeFile(file, full);
-    expect(await readSkillMetadata(file)).toEqual({ name, description });
+    expect(await loader.getSkillMetadata(name)).toEqual({
+      name,
+      description,
+      source: root,
+    });
     expect(await validateSkillFile(file)).toEqual(validateSkillContent(full));
     await fs.appendFile(file, "\n");
-    await expect(readSkillMetadata(file)).rejects.toThrow(/exceeds 65536/);
+    await expect(loader.getSkillMetadata(name)).rejects.toThrow(
+      /exceeds 65536/
+    );
     expect((await validateSkillFile(file)).valid).toBe(false);
   });
 
@@ -184,13 +193,13 @@ describe("SKILL.md across loading, listing, and validation", () => {
       file,
       prefix + padding + "\n---extra: value\nname: duplicate\n---\nbody"
     );
-    await expect(readSkillMetadata(file)).rejects.toThrow(/unique/);
+    await expect(loader.getSkillMetadata(name)).rejects.toThrow(/unique/);
   });
 
   it("bounds metadata work on malformed or excessively long headers", async () => {
     const prefix = `---\nname: guide\ndescription: ${"a".repeat(65536)}`;
     await fs.writeFile(file, prefix);
-    await expect(readSkillMetadata(file)).rejects.toThrow(
+    await expect(loader.getSkillMetadata(name)).rejects.toThrow(
       /exceeds 65536 bytes/
     );
     await fs.writeFile(file, prefix + "\n---\nBody");
@@ -204,25 +213,166 @@ describe("SKILL.md across loading, listing, and validation", () => {
   });
 
   it.each([
-    "name: []\ndescription: text",
-    'name: "  "\ndescription: text',
-    "name: guide\ndescription: 100",
-    "name: guide\ndescription: {}",
-  ])("rejects non-text and blank metadata in %s", async (fields) => {
-    const content = `---\n${fields}\n---\nBody`;
-    await fs.writeFile(file, content);
-    await expect(loader.loadSkill(name)).rejects.toThrow(/non-empty string/);
-    expect(validateSkillContent(content).valid).toBe(false);
-    expect(await loader.searchSkills("guide")).toEqual([
+    // The first skill in Claude Code's own tutorial has no name.
+    ["description: A guide", name, "A guide"],
+    ["name: []\ndescription: A guide", name, "A guide"],
+    ['name: "  "\ndescription: A guide', name, "A guide"],
+    ["name: Guide", "Guide", "How to begin"],
+    ["name: Guide\ndescription: 100", "Guide", "How to begin"],
+    ["name: Guide\ndescription: {}", "Guide", "How to begin"],
+    ["license: MIT", name, "How to begin"],
+    ["# To do", name, "How to begin"],
+    ["", name, "How to begin"],
+  ])(
+    "loads %j as Claude Code does, but reports it",
+    async (fields, title, description) => {
+      const header = ["---", ...fields.split("\n").filter(Boolean), "---"];
+      const content = `${header.join("\n")}\n\n# How to begin\r\nBody`;
+      await fs.writeFile(file, content);
+      expect(await loader.loadSkill(name)).toMatchObject({
+        name,
+        title,
+        description,
+        content: "# How to begin\r\nBody",
+      });
+      expect(await loader.getSkillMetadata(name)).toEqual({
+        name: title,
+        description,
+        source: root,
+      });
+      expect(await loader.searchSkills("guide")).toEqual([
+        { name, description, source: root },
+      ]);
+      expect(validateSkillContent(content)).toMatchObject({
+        valid: false,
+        errors: expect.arrayContaining([
+          expect.stringMatching(/must include non-empty "(name|description)"/),
+        ]),
+      });
+    }
+  );
+
+  it("skips an empty heading to find a description", async () => {
+    await fs.writeFile(
+      file,
+      "---\nname: guide\n---\n# \n\n## Begin here\nBody"
+    );
+    expect((await loader.loadSkill(name)).description).toBe("Begin here");
+  });
+
+  it("cannot load a skill with neither a description nor instructions", async () => {
+    await fs.writeFile(file, "---\nname: guide\n---\n\n");
+    await expect(loader.loadSkill(name)).rejects.toThrow(
+      "SKILL.md has no description and no instructions"
+    );
+    expect(await loader.searchSkills()).toEqual([
       { name, description: "", source: root },
     ]);
+  });
+
+  it("finds the first line of the instructions after a long header", async () => {
+    const start = "---\nname: guide\n#";
+    const padding = "x".repeat(4096 - start.length - 5);
+    await fs.writeFile(file, `${start}${padding}\n---\n\nFirst line\nSecond`);
+    expect(await loader.searchSkills()).toEqual([
+      { name, description: "First line", source: root },
+    ]);
+  });
+
+  it("does not cut that line where a chunk of the file ends", async () => {
+    const line = "The first line is the description that every list shows.";
+    for (const missing of [1, 20, line.length, line.length + 1]) {
+      const start = "---\nname: guide\n#";
+      const padding = "x".repeat(4096 - start.length - 6 - missing);
+      await fs.writeFile(file, `${start}${padding}\n---\n\n${line}\nMore`);
+      const [{ description }] = await loader.searchSkills();
+      expect(description).toBe(line);
+    }
+    await fs.writeFile(file, `---\nname: guide\n---\n${"long ".repeat(9999)}`);
+    const [{ description }] = await loader.listSkillSummaries();
+    expect(description.length).toBeGreaterThan(4000);
+    expect(description.length).toBeLessThan(9000);
+  });
+
+  it.each([
+    ["Use when: the user asks", "Use when: the user asks"],
+    [
+      "`build` runs. Use when\n  needed: often",
+      "`build` runs. Use when needed: often",
+    ],
+    ["[file] [format]", "[file] [format]"],
+    ["*.md files", "*.md files"],
+    ["'It's a guide'", "It's a guide"],
+    ['"Fast" guide', '"Fast" guide'],
+    ['"Use "guide" when asked"', 'Use "guide" when asked'],
+    ['"fast" or "short"', '"fast" or "short"'],
+    ["'Don't stop' and 'go on'", "'Don't stop' and 'go on'"],
+    ["Use when: asked\n\n  or told", "Use when: asked or told"],
+  ])("reads %j as text and asks for quotes", async (value, description) => {
+    for (const newline of ["\n", "\r\n"]) {
+      const content = `---\nlicense: MIT # yes\ndescription: ${value}\nmetadata:\n  a: "1"\nname: guide\n---\nBody`;
+      await fs.writeFile(file, content.replaceAll("\n", newline));
+      expect((await loader.loadSkill(name)).description).toBe(description);
+      expect(await validateSkillFile(file)).toMatchObject({
+        valid: false,
+        errors: [
+          'Put quotes around the whole value of "description". Other clients cannot read the header otherwise.',
+        ],
+      });
+    }
+    // The other fields keep their types.
+    expect(
+      parseSkillDocument(
+        `---\ndescription: ${value}\nlist: [1, b]\nflag: true\n---\n`
+      ).frontmatter
+    ).toEqual({ description, list: [1, "b"], flag: true });
+  });
+
+  it("leaves another text with an empty line as it is", async () => {
+    await fs.writeFile(
+      file,
+      '---\ndescription: "Use when: asked\n\n  or told"\nargument-hint: [a] [b]\n---\n'
+    );
+    const { frontmatter } = parseSkillDocument(await fs.readFile(file, "utf8"));
+    expect(frontmatter).toEqual({
+      description: "Use when: asked\nor told",
+      "argument-hint": "[a] [b]",
+    });
+  });
+
+  it("names the first mistake if quotes do not solve all of them", async () => {
+    await fs.writeFile(
+      file,
+      "---\nname: guide\ndescription: Use when: asked\nname: other\n---\nBody"
+    );
+    const reason = "not allowed in compact mappings at line 3, column 14";
+    await expect(loader.loadSkill(name)).rejects.toThrow(reason);
+    expect((await validateSkillFile(file)).errors).toEqual([
+      expect.stringContaining(reason),
+    ]);
+  });
+
+  it("accepts spaces after the lines around the header", async () => {
+    await fs.writeFile(
+      file,
+      `--- \t\nname: guide\ndescription: ${description}\n---  \nBody`
+    );
+    expect(await loader.loadSkill(name)).toMatchObject({
+      description,
+      content: "Body",
+    });
+    expect((await loader.getSkillMetadata(name)).description).toBe(description);
+    expect(await validateSkillFile(file)).toMatchObject({
+      valid: true,
+      warnings: [expect.stringContaining("Remove the spaces after the first")],
+    });
   });
 
   it("keeps loading separate from stricter authoring rules", () => {
     const document = parseSkillDocument(
       "---\nname: Team Guide\ndescription: A guide\nlicense: MIT\n---\ntext"
     );
-    expect(requireMetadata(document)).toEqual({
+    expect(skillMetadata(document, "guide")).toEqual({
       name: "Team Guide",
       description: "A guide",
     });

@@ -10,16 +10,69 @@ const HEADER_TOO_LARGE = `SKILL.md frontmatter exceeds ${MAX_HEADER_BYTES} bytes
 export interface SkillDocument {
   frontmatter: Record<string, unknown>;
   body: string;
+  /** Fields whose value needs quotes. Other clients cannot read the header. */
+  unquoted: string[];
+  /** Whether only a person may start the skill. */
+  onRequest: boolean;
 }
+
+/** A field with its value, including indented lines that continue it. */
+const FIELD = /^([\w-]+):[ \t]+(\S.*(?:(?:\r?\n[ \t]*)*\r?\n[ \t]+\S.*)*)$/gm;
+
+/** Quotes around a whole value. In `"a" or "b"` the first one closes earlier. */
+const QUOTED = /^(["'])(?!(?:(?!\s\1).)*\S\1[\s,.;:!?)])(.*)\1$/;
+
+/**
+ * Many skills have a value that YAML only allows in quotes, such as
+ * "Use when: …" or "[file] [format]". Read just those values as plain text.
+ */
+function parseHeader(yaml: string): { parsed: unknown; unquoted: string[] } {
+  const unquoted: string[] = [];
+  try {
+    return { parsed: YAML.parse(yaml), unquoted };
+  } catch (error) {
+    const quoted = yaml.replace(FIELD, (field, key: string, value: string) => {
+      try {
+        YAML.parse(field);
+        return field;
+      } catch {
+        unquoted.push(key);
+        const lines = value.split("\n").map((line) => line.trim());
+        const text = lines.filter(Boolean).join(" ").replace(QUOTED, "$2");
+        return `${key}: ${JSON.stringify(text)}`;
+      }
+    });
+    try {
+      return { parsed: YAML.parse(quoted), unquoted };
+    } catch {
+      throw error;
+    }
+  }
+}
+
+/**
+ * Clients such as Claude Code hide a skill with this field from the model. They
+ * also read "yes", "on" and "1" as true. Hide the skill for those too, because
+ * running it unasked is worse than having to ask for it.
+ */
+const isMark = (value: unknown) =>
+  /^(?:true|yes|on|1)$/i.test(String(value).trim());
+
+/** A broken header must not put a marked skill back in an agent's list, so look
+ * for the line itself. */
+const hasMark = (header: string) =>
+  /^[ \t]*["']?disable-model-invocation["']?[ \t]*:[ \t]*["']?(?:true|yes|on|1)\b/im.test(
+    header
+  );
 
 /** Preserve the original line endings in the prompt, including fenced code. */
 export function parseSkillDocument(content: string): SkillDocument {
-  const opening = /^\uFEFF?---\r?\n/.exec(content);
+  const opening = /^\uFEFF?---[ \t]*\r?\n/.exec(content);
   if (!opening) {
     throw new Error("SKILL.md must start with YAML frontmatter (---)");
   }
 
-  const closing = /\r?\n---(?:\r?\n|$)/.exec(content);
+  const closing = /\r?\n---[ \t]*(?:\r?\n|$)/.exec(content);
   if (!closing) {
     if (Buffer.byteLength(content) > MAX_HEADER_BYTES)
       throw new Error(HEADER_TOO_LARGE);
@@ -32,56 +85,55 @@ export function parseSkillDocument(content: string): SkillDocument {
 
   // An empty line stands in for the first "---", so that errors name the line
   // of the file.
-  const parsed: unknown = YAML.parse(
-    "\n" + content.slice(opening[0].length, closing.index)
-  );
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+  const header = `\n${content.slice(opening[0].length, closing.index)}\n`;
+  const { parsed, unquoted } = parseHeader(header);
+  // YAML reads a header without any fields as null.
+  const fields = parsed ?? {};
+  if (typeof fields !== "object" || Array.isArray(fields)) {
     throw new Error("SKILL.md frontmatter must be a YAML object");
   }
 
+  const frontmatter = fields as Record<string, unknown>;
   return {
-    frontmatter: parsed as Record<string, unknown>,
+    frontmatter,
     body: content.slice(bodyStart).trim(),
+    unquoted,
+    onRequest:
+      isMark(frontmatter["disable-model-invocation"]) ||
+      (unquoted.length > 0 && hasMark(header)),
   };
 }
 
+/** Also for a file that cannot be read as a skill. */
+export function isOnRequest(content: string): boolean {
+  try {
+    return parseSkillDocument(content).onRequest;
+  } catch {
+    const [header] = content.split(/\n---[ \t]*(?:\r?\n|$)/, 1);
+    return hasMark(header);
+  }
+}
+
+const textOf = (value: unknown) =>
+  typeof value === "string" && value.trim() ? value : undefined;
+
 /**
- * Clients such as Claude Code hide a skill with this field from the model. They
- * also read "yes", "on" and "1" as true. Hide the skill for those too, because
- * running it unasked is worse than having to ask for it.
+ * Claude Code requires neither field, and its own tutorial leaves out the name.
+ * Use the directory name and the first line of the instructions, as it does.
+ * Authoring rules live in the validator.
  */
-function onlyOnRequest(frontmatter: SkillDocument["frontmatter"]): boolean {
-  return /^(?:true|yes|on|1)$/i.test(
-    String(frontmatter["disable-model-invocation"]).trim()
-  );
-}
-
-/** A broken header must not put a marked skill back in an agent's list, so look
- * for the line itself when the metadata cannot be read. */
-export function hasOnRequestLine(content: string): boolean {
-  const [header] = content.split(/\n---(?:\r?\n|$)/, 1);
-  return /^["']?disable-model-invocation["']?[ \t]*:[ \t]*["']?(?:true|yes|on|1)\b/im.test(
-    header
-  );
-}
-
-/** Loading accepts display titles and extra fields. Authoring rules live in the validator. */
-export function requireMetadata({ frontmatter }: SkillDocument): SkillMetadata {
-  const { name, description } = frontmatter;
-  if (typeof name !== "string" || !name.trim()) {
-    throw new Error(
-      'SKILL.md frontmatter must include "name" field with a non-empty string'
-    );
-  }
-  if (typeof description !== "string" || !description.trim()) {
-    throw new Error(
-      'SKILL.md frontmatter must include "description" field with a non-empty string'
-    );
-  }
+export function skillMetadata(
+  { frontmatter, body, onRequest }: SkillDocument,
+  directory: string
+): SkillMetadata {
+  const [firstLine] = body.replace(/^(?:#+\s+)+/, "").split(/\r?\n/, 1);
+  const description = textOf(frontmatter.description) ?? firstLine;
+  if (!description)
+    throw new Error("SKILL.md has no description and no instructions");
   return {
-    name,
+    name: textOf(frontmatter.name) ?? directory,
     description,
-    ...(onlyOnRequest(frontmatter) && { disableModelInvocation: true }),
+    ...(onRequest && { disableModelInvocation: true }),
   };
 }
 
@@ -105,46 +157,48 @@ export async function readSkillText(filePath: string): Promise<string> {
   }
 }
 
+/** A complete first line of the instructions. */
+const FIRST_LINE = /\S[^\n]*\n/;
+
 /**
- * Read just enough for metadata or authoring checks. A line ending in "---"
- * at a chunk boundary could be part of a longer YAML line. Only accept a
- * closing delimiter without a newline when we reach EOF.
+ * Read the header and the first line after it, which is enough to list or check
+ * a skill. A line ending in "---" at a chunk boundary could be part of a longer
+ * YAML line. Only accept a closing delimiter without a newline when we reach EOF.
  */
-export async function readSkillPrefix(
-  filePath: string,
-  mode: "metadata" | "validation"
-): Promise<string> {
+export async function readSkillPrefix(filePath: string): Promise<string> {
   const { handle: file } = await openRegularFile(filePath);
   try {
     const buffer = Buffer.allocUnsafe(HEADER_CHUNK_BYTES);
     const decoder = new StringDecoder("utf8");
     let content = "";
     let headerBytes = 0;
-    let awaitingBody = false;
+    /** The instructions so far, once the header is complete. */
+    let body: string | undefined;
     while (true) {
       // One extra byte distinguishes a full-size header at EOF from overflow.
-      const size = awaitingBody
-        ? buffer.length
-        : Math.min(buffer.length, MAX_HEADER_BYTES + 1 - headerBytes);
+      const size =
+        body === undefined
+          ? Math.min(buffer.length, MAX_HEADER_BYTES + 1 - headerBytes)
+          : buffer.length;
       const { bytesRead } = await file.read(buffer, 0, size, null);
       if (!bytesRead) return content + decoder.end();
       const chunk = decoder.write(buffer.subarray(0, bytesRead));
-      if (awaitingBody) {
+      if (body !== undefined) {
         // Ignore arbitrarily long blank runs without retaining them in memory.
-        if (chunk.trim()) return content + chunk;
+        if (!body && !chunk.trim()) continue;
+        content += chunk;
+        // One more chunk is enough for a line that a chunk cuts off.
+        if (body || FIRST_LINE.test(chunk)) return content;
+        body = chunk;
         continue;
       }
 
       headerBytes += bytesRead;
       content += chunk;
-      const closing = /\n---\r?\n/.exec(content);
+      const closing = /\n---[ \t]*\r?\n/.exec(content);
       if (closing) {
-        if (
-          mode === "metadata" ||
-          content.slice(closing.index + closing[0].length).trim()
-        )
-          return content;
-        awaitingBody = true;
+        body = content.slice(closing.index + closing[0].length).trimStart();
+        if (FIRST_LINE.test(body)) return content;
       } else if (headerBytes > MAX_HEADER_BYTES) {
         // Include any partial UTF-8 character so parsing sees the overflow.
         return content + decoder.end();
@@ -153,12 +207,4 @@ export async function readSkillPrefix(
   } finally {
     await file.close();
   }
-}
-
-export async function readSkillMetadata(
-  filePath: string
-): Promise<SkillMetadata> {
-  return requireMetadata(
-    parseSkillDocument(await readSkillPrefix(filePath, "metadata"))
-  );
 }

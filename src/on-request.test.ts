@@ -6,7 +6,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { watchCatalog } from "./catalog-watch.js";
 import { runCli } from "./cli-main.js";
 import { LocalSkillsServer } from "./index.js";
-import { parseSkillDocument, requireMetadata } from "./skill-document.js";
+import { parseSkillDocument, skillMetadata } from "./skill-document.js";
 import { SkillLoader } from "./skill-loader.js";
 import { validateSkillContent } from "./skill-validator.js";
 
@@ -133,28 +133,40 @@ describe("skills that only a person may start", () => {
     );
   });
 
+  const twice = "name: deploy\nname: deploy\n";
   it.each([
     ["no description", `name: deploy\n${MARK}`],
     ["no name", `description: Ships it\n${MARK}`],
     ["a stray colon", `description: Ships. Use when: asked\n${MARK}`],
-    ["a quoted key", `description: a: b\n"disable-model-invocation": "yes"\n`],
-    ["a number", "description: a: b\ndisable-model-invocation: 1\n"],
-  ])("hides one whose header has %s", async (_problem, header) => {
-    await fs.writeFile(
-      path.join(root, "deploy", "SKILL.md"),
-      `---\n${header}---\nBody`
-    );
-    expect(await menu()).not.toContain("- deploy");
-    const { data } = await call("search_skills", { query: "deploy" });
-    expect(data.total).toBe(0);
-    const { resources } = await client.listResources();
-    expect(resources).toHaveLength(2);
-  });
+    ["nothing else", "disable-model-invocation:\n  true\n", ""],
+    ["a missing quote", `name: deploy\n${MARK.replace("true", '"true')}`],
+    ["two fields on a line", MARK.replace("\n", ", user-invocable: true\n")],
+    ["the field in a broken one", `description: Use when: asked\n  ${MARK}`],
+    ["a field twice", twice + MARK],
+    ["a field twice and quotes", `${twice}"disable-model-invocation": "yes"\n`],
+    [
+      "a field twice and a number",
+      `${twice}disable-model-invocation: 1\n`.replace(/^/gm, "  "),
+    ],
+  ])(
+    "hides one whose header has %s",
+    async (_problem, header, body = "Body") => {
+      await fs.writeFile(
+        path.join(root, "deploy", "SKILL.md"),
+        `---\n${header}\n---\n${body}`
+      );
+      expect(await menu()).not.toContain("- deploy");
+      const { data } = await call("search_skills", { query: "deploy" });
+      expect(data.total).toBe(0);
+      const { resources } = await client.listResources();
+      expect(resources).toHaveLength(2);
+    }
+  );
 
   it("still lists a broken skill that is not marked", async () => {
     await fs.writeFile(
       path.join(root, "deploy", "SKILL.md"),
-      `---\ndescription: a: b\n# ${MARK}---\n${MARK}`
+      `---\n${twice}# ${MARK}---\n${MARK}`
     );
     expect(await menu()).toMatch(/^- deploy$/m);
   });
@@ -266,7 +278,7 @@ describe("disable-model-invocation values", () => {
   const document = (value: string) =>
     `---\nname: deploy\ndescription: Ships it\ndisable-model-invocation: ${value}\n---\nBody`;
   const marked = (value: string) =>
-    requireMetadata(parseSkillDocument(document(value)))
+    skillMetadata(parseSkillDocument(document(value)), "deploy")
       .disableModelInvocation === true;
 
   it.each(["true", "True", '"true"', "yes", "on", "1", '"1"'])(

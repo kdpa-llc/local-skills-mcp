@@ -151,9 +151,9 @@ Tag the release.`);
   });
 
   it.each(["\n", "\r\n"])("names the line of the file with %j", (newline) => {
-    const lines = ["---", "name: notes", "description: Use when: asked", "---"];
-    const { errors } = validateSkillContent(lines.join(newline));
-    expect(errors).toEqual([expect.stringContaining("at line 3, column 14")]);
+    const lines = ["---", "name: notes", "description: Notes", "name: x"];
+    const { errors } = validateSkillContent([...lines, "---"].join(newline));
+    expect(errors).toEqual([expect.stringContaining("at line 4, column 1")]);
   });
 
   it("points out a name that differs from the directory used as the key", () => {

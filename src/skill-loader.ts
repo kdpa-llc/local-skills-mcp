@@ -7,12 +7,11 @@ import { foldSkillText, isSkillName, similarSkillNames } from "./skill-name.js";
 import { DEFAULT_LIMIT, makePage, pageSize } from "./pagination.js";
 import path from "path";
 import {
-  hasOnRequestLine,
+  isOnRequest,
   parseSkillDocument,
-  readSkillMetadata,
   readSkillPrefix,
   readSkillText,
-  requireMetadata,
+  skillMetadata,
 } from "./skill-document.js";
 import {
   type DirectoryIndex,
@@ -50,11 +49,8 @@ async function summarize(
   const mark = { disableModelInvocation: true };
   let content = "";
   try {
-    content = await readSkillPrefix(
-      path.join(skill.path, "SKILL.md"),
-      "metadata"
-    );
-    const metadata = requireMetadata(parseSkillDocument(content));
+    content = await readSkillPrefix(path.join(skill.path, "SKILL.md"));
+    const metadata = skillMetadata(parseSkillDocument(content), name);
     return {
       name,
       title: metadata.name,
@@ -73,7 +69,7 @@ async function summarize(
       title: "",
       description: "",
       source: skill.source,
-      ...(hasOnRequestLine(content) && mark),
+      ...(isOnRequest(content) && mark),
     };
   }
 }
@@ -282,7 +278,7 @@ export class SkillLoader {
     try {
       // Load and parse SKILL.md fresh from disk
       const document = parseSkillDocument(await readSkillText(skillFilePath));
-      const metadata = requireMetadata(document);
+      const metadata = skillMetadata(document, skillName);
 
       const skill: Skill = {
         // The registry is keyed on directory name, so that is the identity a
@@ -334,9 +330,9 @@ export class SkillLoader {
     const skillFilePath = path.join(skillInfo.path, "SKILL.md");
 
     try {
-      const metadata = await readSkillMetadata(skillFilePath);
+      const content = await readSkillPrefix(skillFilePath);
       return {
-        ...metadata,
+        ...skillMetadata(parseSkillDocument(content), skillName),
         source: skillInfo.source,
       };
     } catch (error) {
