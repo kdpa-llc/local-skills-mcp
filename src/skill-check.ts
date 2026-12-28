@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { mapConcurrent, scanSkills } from "./skill-discovery.js";
+import { compareNames } from "./skill-name.js";
 import {
   validateSkillFile,
   type SkillValidationResult,
@@ -88,7 +89,7 @@ export async function checkSkills(
         options
       )
     : undefined;
-  const entries = Array.from(registry).sort(([a], [b]) => a.localeCompare(b));
+  const entries = Array.from(registry).sort(([a], [b]) => compareNames(a, b));
   const skills = await mapConcurrent(entries, async ([name, location]) => {
     const result = await validateSkillFile(
       path.join(location.path, "SKILL.md")

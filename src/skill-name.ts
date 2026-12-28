@@ -9,6 +9,14 @@ export function isSkillName(name: string): boolean {
   );
 }
 
+const { compare } = new Intl.Collator("en");
+
+/** The order also decides which copy of a skill wins, so it must not depend on
+ * the language of the computer. Two names are never equal, because "é" can be
+ * stored in two ways. */
+export const compareNames = (a: string, b: string): number =>
+  compare(a, b) || Number(a > b) - Number(a < b);
+
 /** The Agent Skills format allows no other names, up to 64 characters long. */
 export function isKebabCase(name: string): boolean {
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);

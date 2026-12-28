@@ -2,7 +2,7 @@ import type { BigIntStats, Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { SkillLoaderOptions, SkillLocation } from "./types.js";
-import { isSkillName } from "./skill-name.js";
+import { compareNames, isSkillName } from "./skill-name.js";
 import type { SkillSummary } from "./skill-search.js";
 
 const DEFAULT_MAX_DEPTH = 8;
@@ -172,7 +172,7 @@ export async function scanSkills(
             !entry.name.startsWith(".") ||
             hidden.has(entry.name))
       )
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => compareNames(a.name, b.name));
 
     const probes = await mapConcurrent(candidates, async (entry) => {
       const child = path.join(dir, entry.name);

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { type BigIntStats, constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { isSkillName } from "./skill-name.js";
+import { compareNames, isSkillName } from "./skill-name.js";
 import { fileRevision, mapConcurrent } from "./skill-discovery.js";
 import { makePage, pageSize } from "./pagination.js";
 import type {
@@ -143,7 +143,7 @@ async function readFolder(
         isSkillName(entry.name) &&
         (entry.isFile() || entry.isDirectory() || entry.isSymbolicLink())
     )
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => compareNames(a.name, b.name));
 
   // Directory entries already distinguish ordinary files from directories.
   // Only links need resolution.

@@ -10,6 +10,7 @@ import {
 import { cursorOffset, invalidParams, nextCursor } from "./mcp-catalog.js";
 import { DEFAULT_LIMIT, MAX_LIMIT } from "./pagination.js";
 import { mapConcurrent } from "./skill-discovery.js";
+import { compareNames } from "./skill-name.js";
 import type { SkillLoader } from "./skill-loader.js";
 import { ManifestReader, type SkillManifest } from "./skill-manifest.js";
 import { mimeType, parseSkillUri, skillUri } from "./skill-resources.js";
@@ -64,7 +65,7 @@ function isAfter(cursor?: string): (skill: Position) => boolean {
   if (!rank) throw invalidParams("Invalid cursor for skill-list");
   return (skill) =>
     skill.rank < Number(rank) ||
-    (skill.rank === Number(rank) && skill.name.localeCompare(last) > 0);
+    (skill.rank === Number(rank) && compareNames(skill.name, last) > 0);
 }
 
 /**
