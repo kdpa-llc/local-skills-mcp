@@ -172,10 +172,13 @@ local-skills-mcp --only-dir ./skills --show commit-helper
 ```
 
 Search matches any term by default and lists the best match first. It skips
-words such as "how" and "the" and matches common English endings, so
-"dashboards" finds a dashboard skill. Add `--match all` to require every term
-across the name, title and description. Use `--match phrase` to find the
-complete phrase within one field. The MCP tool accepts the same `match` values.
+words such as "how" and "the". Other forms of a word count too, so "deployment"
+finds a skill that deploys, and "docs" finds one about documentation. If no
+skill mentions a word, search looks for a likely typing mistake: "kuberntes"
+finds Kubernetes, and the output says which word was used. Add `--match all` to
+require every term across the name, title and description. Use `--match phrase`
+to find the complete phrase within one field. The MCP tool accepts the same
+`match` values.
 
 `--list` and `--search` accept `--limit` and `--offset`. Pass `--json` to see
 each match's source directory. `--show` prints just the instructions, as an

@@ -62,9 +62,17 @@ export function foldSkillText(text: string, form: "NFC" | "NFD" = "NFC") {
   return text.normalize(form).toLowerCase().replaceAll("ς", "σ");
 }
 
+/** A search ignores accents on Latin letters. In other scripts, such as Japanese
+ * or Hindi, a mark makes a different letter. */
+export function foldSearchText(text: string): string {
+  return foldSkillText(
+    text.normalize("NFD").replace(/(?<=\p{sc=Latin})\p{Mn}+/gu, "")
+  );
+}
+
 /** Compare a single insertion, deletion, replacement or transposition in
  * linear time. Work with code points so an emoji counts as one character. */
-function oneEdit(a: string[], b: string[]) {
+export function oneEdit(a: string[], b: string[]) {
   if (a.length > b.length) [a, b] = [b, a];
   if (b.length - a.length > 1) return false;
   let at = 0;

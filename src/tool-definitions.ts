@@ -21,9 +21,17 @@ const pageProperties = {
   },
 };
 
+const corrected = {
+  type: "object",
+  description:
+    "Words that no skill mentions, with the words searched for instead",
+  additionalProperties: { type: "array", items: { type: "string" } },
+};
+
 function pageSchema(
   key: "skills" | "files",
-  items: Record<string, unknown>
+  items: Record<string, unknown>,
+  extra?: Record<string, unknown>
 ): Tool["outputSchema"] {
   return {
     type: "object",
@@ -32,6 +40,7 @@ function pageSchema(
       total: { type: "integer", minimum: 0 },
       offset: { type: "integer", minimum: 0 },
       next_offset: { type: "integer", minimum: 1 },
+      ...extra,
     },
     required: [key, "total", "offset"],
   };
@@ -141,14 +150,18 @@ export function describeTools(
           ...pageProperties,
         },
       },
-      outputSchema: pageSchema("skills", {
-        type: "object",
-        properties: {
-          name: { type: "string" },
-          description: { type: "string" },
+      outputSchema: pageSchema(
+        "skills",
+        {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            description: { type: "string" },
+          },
+          required: ["name", "description"],
         },
-        required: ["name", "description"],
-      }),
+        { corrected }
+      ),
     },
     {
       name: "list_skill_files",

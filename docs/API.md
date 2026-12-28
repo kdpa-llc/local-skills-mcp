@@ -38,22 +38,56 @@ alphabetically.
 }
 ```
 
-An exact directory name ranks first. The search also considers parts of the
-name, the YAML title, and all of the description. It recognizes Unicode words,
-normalizes composed and decomposed text, folds repeated whitespace and ignores
-case. When names differ only by spacing or case, a copied key ranks first.
-A match on any
-search term can produce a result. Ties use alphabetical order. Prompt bodies
-and reference files are outside the search.
+An exact directory name ranks first, even if the query has spaces where the name
+has hyphens. The search also considers parts of the name, the YAML title, and
+all of the description. It ignores case, repeated whitespace and accents on
+Latin letters, so "resume" finds "Résumé". When names differ only by spacing or
+case, a copied key ranks first. A match on any search term can produce a result.
+Ties use alphabetical order. Prompt bodies and reference files are outside the
+search.
 
-A whole word counts most, then the same word with another common English
-ending, such as "tests" for "testing", and then part of a longer word. A term
-that few skills mention counts more than a term most of them share. A skill
-that matches more of the query usually ranks above one that matches a single
-term, unless that term is much rarer. Function words such as "how", "a" and "the" are skipped unless the query has
-no other words. A one or two letter term such as "PR" has to be a word of its
-own. These rules cover English endings and function words. Other languages
-match as written.
+A whole word counts most, then another form of the same word, and then part of
+a longer word. Other forms are common English endings, such as "tests" for
+"testing" or "deployment" for "deploy", and well-known short forms, such as
+"docs" for "documentation", "PR" for "pull request" or "nextjs" for "Next.js".
+A phrase with a short form counts as one term, so "pull request" does not find
+every request.
+
+A term that few skills mention counts more than a term most of them share. It
+counts once for each skill, and almost as much in a description as in a name. A
+skill that matches more of the query usually ranks above one that matches a
+single term, unless that term is much rarer. All terms count double for a skill
+whose whole name is in the query, in any word form, so "run database migrations"
+finds `database-migration` before a checklist that mentions such migrations.
+
+Function words such as "how", "a" and "the" are skipped unless the query has no
+other words. A one or two letter term such as "PR" has to be a word of its own.
+"C++", "C#" and "F#" are words too, so "C" does not find them.
+
+Endings, short forms and function words are English. Other languages match as
+written. In text without spaces, a change of script ends a word, so
+`PostgreSQL実行計画` is two terms. One or two Hiragana after another term are
+skipped.
+
+If no skill mentions a term, the search tries similar ones. They count less than
+the same hit on a term as typed:
+
+- A likely typing mistake: a word of five or more letters that starts with the
+  same letter and has one letter missing, extra or swapped with the next one.
+  From seven letters on, one letter can also be different. This works in Latin,
+  Greek, Cyrillic and similar alphabets, but not in Chinese, Japanese, Korean or
+  Thai. A corrected word can complete a phrase, so "pull requets" finds a skill
+  that mentions PRs.
+- With `match: "any"`, each word of a phrase such as "pull request", and each
+  pair of neighboring characters in a run of 3 to 40 Han characters. A query
+  gets at most 40 of these.
+
+After a typing mistake, the text starts with one line for each word, such as
+`No skill mentions "kuberntes". Searched for "kubernetes" instead.` The
+structured result and `--json` then have a `corrected` object, such as
+`{"kuberntes":["kubernetes"]}`. Both show words in lower case and without Latin
+accents. Queries of more than 20 terms and `match: "phrase"` search only for
+what was typed.
 
 To narrow results, set `match` and keep it the same on subsequent pages.
 
@@ -525,7 +559,7 @@ console.log(skill.title, skill.content);
 | `listSkillSummaries()`                                 | Sorted `SkillSummary[]` with directory name, title, full single-line description and source |
 | `listSkillDescriptions()`                              | One line per skill with up to 1024 characters of its description                            |
 | `searchSkills(query?, limit?, offset?, match?)`        | Array of `{ name, description, source }` results                                            |
-| `searchSkillsPage(query?, limit?, offset?, match?)`    | `{ results, total, offset, nextOffset? }`                                                   |
+| `searchSkillsPage(query?, limit?, offset?, match?)`    | `{ results, total, offset, nextOffset?, corrected? }`                                       |
 | `listSkillFiles(name, relativePath?, limit?, offset?)` | A page of `SkillFileEntry` items                                                            |
 | `readSkillFile(name, relativePath)`                    | `{ path, content, bytes }`                                                                  |
 | `readSkillFilePage(name, relativePath, options?)`      | A `SkillFilePage` with byte counts and a version token                                      |

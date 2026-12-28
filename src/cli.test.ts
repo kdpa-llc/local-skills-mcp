@@ -172,6 +172,17 @@ describe("command-line browsing", () => {
     expect(console.log).toHaveBeenLastCalledWith(
       expect.stringContaining("Matching skills (1)")
     );
+    await run("--search", "projcts");
+    expect(console.log).toHaveBeenLastCalledWith(
+      expect.stringMatching(
+        /^No skill mentions "projcts"\. Searched for "projects" instead\.\nMatching skills \(2\):/
+      )
+    );
+    await run("--search", "projcts", "--json");
+    expect(JSON.parse(vi.mocked(console.log).mock.lastCall![0])).toMatchObject({
+      total: 2,
+      corrected: { projcts: ["projects"] },
+    });
     await run("--show", "alpha");
     expect(console.log).toHaveBeenLastCalledWith("Private alpha prompt");
     await run("--show=alpha", "--json");

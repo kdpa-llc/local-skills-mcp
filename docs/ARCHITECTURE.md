@@ -182,12 +182,17 @@ revision and checks the requested manifests again. A rename, added directory
 or removed link invalidates the index. Linked entries are checked for cycles
 on each lookup. A targeted lookup never replaces a complete catalog.
 
-Keyword searches fold case and normalize Unicode once per cached summary.
-A weak map lets that derived text expire with the summary. The scorer looks for
-the part of each term that its English endings share, compares the word around
-each hit with the term and skips the rest of that word. A second pass weighs the terms by how many skills mention them. It does
-not retain query strings or results. `all` and `phrase` filter the
-same ranked results before paging.
+Keyword searches fold case, normalize Unicode and remove accents from Latin
+letters once per cached summary. A weak map lets that derived text expire with
+the summary. The scorer looks for the part of each term that its English
+endings share, and for its short form, compares the word around each hit with
+the term and skips the rest of that word. It remembers the weight of each word
+until the search ends. It then weighs the terms by how many skills mention them.
+If no skill mentions one of them, the scorer runs once more with similar words
+from the catalog in its place. If one of these words completes a phrase, the
+whole search starts again. With `all`, one more run first counts every term.
+The scorer does not retain query strings or results. `all` and `phrase` filter
+the same ranked results before paging.
 
 The header reader decodes UTF-8 in 4 KiB chunks, stopping at a complete closing
 delimiter or EOF. It accepts CRLF and an optional BOM. A limit of 64 KiB bounds

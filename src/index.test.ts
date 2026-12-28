@@ -1530,6 +1530,21 @@ describe("compact mode, search_skills, and get_skill_file tools", () => {
     expect((await search("phrase")).structuredContent.total).toBe(0);
     for (const value of [null, "ALL", "unknown", 42])
       expect((await search(value)).isError).toBe(true);
+
+    const typo = await handler({
+      params: { name: "search_skills", arguments: { query: "contarst" } },
+    });
+    expect(typo.content[0].text).toMatch(
+      /^No skill mentions "contarst"\. Searched for "contrast" instead\.\n/
+    );
+    expect(typo.structuredContent).toMatchObject({
+      total: 1,
+      corrected: { contarst: ["contrast"] },
+    });
+    const clean = await handler({
+      params: { name: "search_skills", arguments: { query: "contrast" } },
+    });
+    expect(clean.structuredContent).not.toHaveProperty("corrected");
   });
 
   it("attaches resource links after the existing text only when enabled", async () => {

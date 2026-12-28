@@ -644,7 +644,19 @@ describe.concurrent("compiled CLI", () => {
         total: 2,
       });
       expect(next.structuredContent).not.toHaveProperty("next_offset");
+      expect(next.structuredContent).not.toHaveProperty("corrected");
       expect(textOf(await search(2))).toContain("No skills at offset 2");
+      const corrected = await client.callTool({
+        name: "search_skills",
+        arguments: { query: "fixtrue" },
+      });
+      expect(textOf(corrected)).toMatch(
+        /^No skill mentions "fixtrue"\. Searched for "fixture" instead\.\n/
+      );
+      expect(corrected.structuredContent).toMatchObject({
+        total: 2,
+        corrected: { fixtrue: ["fixture"] },
+      });
       const args = { skill_name: "e2e-fixture" };
       const entries = await client.callTool({
         name: "list_skill_files",
