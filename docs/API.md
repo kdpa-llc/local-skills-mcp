@@ -141,9 +141,11 @@ control. An agent that knows the name can still read the files.
 
 Returns a Markdown text block with the directory name, optional display title,
 description, source root, actual skill folder path, and prompt body. The title
-appears when it differs from the directory name. The server reads the file anew
-on every call. Where the instructions have `${CLAUDE_SKILL_DIR}`, it puts the
-skill's folder path, as Claude Code does.
+appears when it differs from the directory name. A skill that states its
+[`compatibility`](https://agentskills.io/specification#compatibility-field), such
+as the programs it needs, gets a line for that too. The server reads the file
+anew on every call. Where the instructions have `${CLAUDE_SKILL_DIR}`, it puts
+the skill's folder path, as Claude Code does.
 
 ```markdown
 # Skill: release-notes
@@ -517,7 +519,7 @@ console.log(skill.title, skill.content);
 | Method                                                 | Result                                                                                      |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
 | `discoverSkills(prefix?)`                              | Sorted directory keys, optionally restricted to a case-insensitive prefix                   |
-| `loadSkill(name)`                                      | `Skill` with `name`, `title`, `description`, `content`, `path` and `source`                 |
+| `loadSkill(name)`                                      | `Skill` with `name`, `title`, `description`, `content`, `path`, `source`, `compatibility?`  |
 | `getSkillMetadata(name)`                               | YAML `name`, `description` and `source`, without the body                                   |
 | `getSkillLocation(name)`                               | Discovered `path` and `source`, without parsing the file                                    |
 | `listSkillSummaries()`                                 | Sorted `SkillSummary[]` with directory name, title, full single-line description and source |

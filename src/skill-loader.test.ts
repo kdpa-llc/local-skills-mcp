@@ -201,6 +201,34 @@ Content from dir2`
       expect(skill.source).toBe(dir2);
     });
 
+    it("should locate skills by priority without opening them", async () => {
+      const [low, high] = ["low", "high"].map((name) =>
+        path.join(tempDir, name)
+      );
+      for (const folder of [
+        [low, "a"],
+        [low, "shared"],
+        [high, "shared"],
+        [high, "z"],
+      ]) {
+        const skill = path.join(...folder);
+        await fs.mkdir(skill, { recursive: true });
+        await fs.writeFile(path.join(skill, "SKILL.md"), "");
+      }
+      const open = vi.spyOn(fs, "open");
+      try {
+        const found = await new SkillLoader([low, high]).listSkillLocations();
+        expect(found.map(({ name, source }) => [name, source])).toEqual([
+          ["shared", high],
+          ["z", high],
+          ["a", low],
+        ]);
+        expect(open).not.toHaveBeenCalled();
+      } finally {
+        open.mockRestore();
+      }
+    });
+
     it("should skip directories without SKILL.md", async () => {
       const skillPath = path.join(tempDir, "valid-skill");
       await fs.mkdir(skillPath, { recursive: true });

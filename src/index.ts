@@ -457,6 +457,9 @@ export class LocalSkillsServer {
       `**Description:** ${skill.description}`,
       `**Source:** ${skill.source}`,
       `**Path:** ${skill.path}`,
+      ...(skill.compatibility
+        ? [`**Compatibility:** ${skill.compatibility}`]
+        : []),
       ...(skill.disableModelInvocation
         ? [
             `**Invocation:** Only on request. If the user did not ask for this skill, do not follow it.`,

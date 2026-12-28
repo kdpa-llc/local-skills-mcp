@@ -18,6 +18,7 @@ import {
   readSkillPrefix,
   readSkillText,
   skillMetadata,
+  textOf,
 } from "./skill-document.js";
 import {
   type DirectoryIndex,
@@ -339,6 +340,7 @@ export class SkillLoader {
       // Load and parse SKILL.md fresh from disk
       const document = parseSkillDocument(await readSkillText(skillFilePath));
       const metadata = skillMetadata(document, skillInfo.name);
+      const compatibility = textOf(document.frontmatter.compatibility);
 
       const skill: Skill = {
         // The registry is keyed on directory name, so that is the identity a
@@ -349,6 +351,7 @@ export class SkillLoader {
         content: document.body,
         path: skillInfo.path,
         source: skillInfo.source,
+        ...(compatibility && { compatibility }),
         ...(metadata.disableModelInvocation && {
           disableModelInvocation: true,
         }),
