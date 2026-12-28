@@ -227,6 +227,9 @@ describe("native skills", () => {
     await add("numbers", {
       "SKILL.md": header("numbers", "metadata:\n  version: 1.5\n"),
     });
+    await add("wrapped", {
+      "SKILL.md": header("wrapped", "allowed-tools: [\n  Read\n  ]\n"),
+    });
     await add("endless", { "SKILL.md": header("endless", "a: &a [*a]\n") });
     await add("infinite", { "SKILL.md": header("infinite", "a: .inf\n") });
     const large = await add("large", { "video.mov": "" });
@@ -243,14 +246,15 @@ describe("native skills", () => {
     );
 
     const reasons: Record<string, string> = {
-      "copy-of-good": 'another skill already has its name "good"',
+      "copy-of-good": 'another skill already has the name "good"',
       nameless: 'must include non-empty "name"',
       "Title Case": "must be kebab-case",
       broken: "must start with YAML frontmatter",
       latin: "not valid UTF-8",
       numbers: "with quotes around numbers",
-      endless: "a value that JSON cannot represent",
-      infinite: "a value that JSON cannot represent",
+      wrapped: "line 4: a flow collection must close on the same line",
+      endless: "line 4: anchors, aliases and tags are not supported",
+      infinite: 'line 4: ".inf" cannot be represented in JSON',
       large: "larger than 16 MiB together",
       many: "more than 512 files, or too many",
       tangled: "more than 512 files, or too many",

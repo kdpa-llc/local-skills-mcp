@@ -57,10 +57,12 @@ export async function checkSkills(
   const errors: string[] = [];
   const shadowed = new Map<string, string[]>();
   const used = new Set<string>();
+  const unreadable = new Set<string>();
   const registry = await scanSkills(directories, options, new Map(), {
     observer: {
       error(file, error) {
         if (error.code === "ENOENT" && optionalRoots.includes(file)) return;
+        unreadable.add(file);
         errors.push(`${file} — ${error.code ?? error.message}`);
       },
       shadowed(name, previous) {
@@ -81,7 +83,10 @@ export async function checkSkills(
     directories.filter((dir) => !used.has(dir)).map((dir) => hint(dir, options))
   );
   const refused = options.nativeSkills
-    ? await refusedNatively(directories, options)
+    ? await refusedNatively(
+        directories.filter((dir) => !unreadable.has(dir)),
+        options
+      )
     : undefined;
   const entries = Array.from(registry).sort(([a], [b]) => a.localeCompare(b));
   const skills = await mapConcurrent(entries, async ([name, location]) => {

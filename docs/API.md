@@ -446,9 +446,12 @@ The server declares `io.modelcontextprotocol/skills` with `directoryRead`.
 A page can hold fewer skills than expected, because the server leaves out a
 skill that a client would refuse:
 
-- its `name` is not in kebab-case, or another skill already has it
+- its `name` is not in kebab-case, or another skill already has it, in its
+  header or as its folder
 - its header is invalid, or `compatibility` or `metadata` has a wrong type or
   length
+- its header uses YAML that the official MCP client cannot read, such as an
+  anchor, or a bracketed list or a quoted text over several lines
 - its `SKILL.md` is not valid UTF-8
 - it has more than 512 files, more than 1,024 files, folders and links, or more
   than 16 MiB in total
