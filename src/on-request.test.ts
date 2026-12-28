@@ -140,7 +140,10 @@ describe("skills that only a person may start", () => {
     ["a stray colon", `description: Ships. Use when: asked\n${MARK}`],
     ["nothing else", "disable-model-invocation:\n  true\n", ""],
     ["a missing quote", `name: deploy\n${MARK.replace("true", '"true')}`],
-    ["two fields on a line", MARK.replace("\n", ", user-invocable: true\n")],
+    [
+      "two fields on a line",
+      "disable-model-invocation: true, user-invocable: true\n",
+    ],
     ["the field in a broken one", `description: Use when: asked\n  ${MARK}`],
     ["a field twice", twice + MARK],
     ["a field twice and quotes", `${twice}"disable-model-invocation": "yes"\n`],
