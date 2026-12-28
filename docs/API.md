@@ -6,10 +6,13 @@ client configuration and five example tool calls.
 
 ## MCP tools
 
-The server accepts `tools/list` and `tools/call`. Every call that takes
-`skill_name` expects a single directory name returned by discovery. Use that
-name even when the YAML title is different. All tools can be called before
-`tools/list`.
+The server accepts `tools/list` and `tools/call`. All tools can be called
+before `tools/list`.
+
+Every call that takes `skill_name` expects a directory name, as returned by
+`search_skills`. The `name` in the YAML header also works if no directory has
+that name. If several skills share it, the server takes the one from the
+directory with the highest priority, and then the first in alphabetical order.
 
 `search_skills`, `list_skill_files`, `get_skill_file` and `validate_skill` advertise an
 `outputSchema` and return both text and `structuredContent`. Local operations
@@ -429,7 +432,8 @@ The server declares `io.modelcontextprotocol/skills` with `directoryRead`.
 - `skills/list` returns pages of up to 50 catalog entries. Each skill has its
   `uri`, its unchanged `frontmatter` and a `resources` list with the address,
   size and SHA-256 digest of every visible file. Skills from the directory
-  with the highest priority come first.
+  with the highest priority come first. The address has the `name` from the
+  header, because clients require that, even if the directory name differs.
 - `skills/get` returns the same details for the `uri` of one `SKILL.md`.
 - `resources/directory/read` lists up to 200 entries of one folder. The
   address of a skill's own folder is `skill://local/<name>`.
@@ -442,7 +446,7 @@ The server declares `io.modelcontextprotocol/skills` with `directoryRead`.
 A page can hold fewer skills than expected, because the server leaves out a
 skill that a client would refuse:
 
-- its `name` is not the same as its directory, or not in kebab-case
+- its `name` is not in kebab-case, or another skill already has it
 - its header is invalid, or `compatibility` or `metadata` has a wrong type or
   length
 - its `SKILL.md` is not valid UTF-8

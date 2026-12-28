@@ -9,6 +9,11 @@ export function isSkillName(name: string): boolean {
   );
 }
 
+/** The Agent Skills format allows no other names, up to 64 characters long. */
+export function isKebabCase(name: string): boolean {
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
+}
+
 /**
  * Validate and normalize a `skill_name` tool argument.
  *

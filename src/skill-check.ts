@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { mapConcurrent, scanSkills } from "./skill-discovery.js";
-import { ManifestReader } from "./skill-manifest.js";
 import {
   validateSkillFile,
   type SkillValidationResult,
@@ -39,6 +38,13 @@ async function hint(
     return `${root} has skills in subfolders only. Add --recursive to use them.`;
 }
 
+/** Load the MCP packages only for this part of the check. */
+async function refusedNatively(dirs: string[], options: SkillLoaderOptions) {
+  const { refusedSkills } = await import("./native-skills.js");
+  const { SkillLoader } = await import("./skill-loader.js");
+  return refusedSkills(new SkillLoader(dirs, options));
+}
+
 /**
  * Validate the same winning files the server would serve, without running
  * evals. With `nativeSkills`, also warn about a skill that is left out there.
@@ -74,16 +80,17 @@ export async function checkSkills(
   const hints = await Promise.all(
     directories.filter((dir) => !used.has(dir)).map((dir) => hint(dir, options))
   );
-  const manifests = options.nativeSkills ? new ManifestReader() : undefined;
+  const refused = options.nativeSkills
+    ? await refusedNatively(directories, options)
+    : undefined;
   const entries = Array.from(registry).sort(([a], [b]) => a.localeCompare(b));
   const skills = await mapConcurrent(entries, async ([name, location]) => {
     const result = await validateSkillFile(
       path.join(location.path, "SKILL.md")
     );
-    if (manifests && result.valid)
-      await manifests.read(name, location.path).catch((error: Error) => {
-        result.warnings.push(`Not offered as a native skill: ${error.message}`);
-      });
+    const reason = refused?.get(location.path);
+    if (reason && result.valid)
+      result.warnings.push(`Not offered as a native skill: ${reason}`);
     return {
       name,
       path: location.path,

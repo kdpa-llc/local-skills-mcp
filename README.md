@@ -122,8 +122,9 @@ Read the staged diff. Summarize the user-visible change in one line.
 Mention any migration steps in the body.
 ```
 
-The **directory name** is the exact key for all skill tools. The YAML `name`
-is a display title and can differ from that key.
+All skill tools use the **directory name**. The `name` in the header can be
+different, such as a title. The tools accept it too, as long as no directory has
+that name.
 
 Skills written for Claude Code work as they are. If `name` or `description` is
 missing, the server uses the directory name and the first line of the
@@ -164,7 +165,7 @@ complete phrase within one field. The MCP tool accepts the same `match` values.
 each match's source directory. `--show` prints just the instructions, or the
 whole skill including its path and source with `--json`. Only run `--show`
 where you want the prompt contents to appear. A misspelled key can return up
-to three suggestions. The server always requires the exact key to load a skill.
+to three suggestions. The server always requires the exact name to load a skill.
 
 ### Browse reference files
 
@@ -237,9 +238,10 @@ announces new and edited skills while a session is open.
   `~/.agents/skills`.
 - It keeps the first 100 skills of each server. Directories with the highest
   priority come first. `search_skills` still finds the rest.
-- A skill must follow the [Agent Skills format](https://agentskills.io/specification), so its `name`
-  must match its folder. `--check --native-skills` shows which skills are left
-  out and why.
+- The command uses the `name` in the header, even if the folder is called
+  something else.
+- A skill must follow the [Agent Skills format](https://agentskills.io/specification).
+  `--check --native-skills` shows which skills are left out and why.
 
 See [native skills](docs/API.md#native-skills) for the details.
 
