@@ -6,7 +6,7 @@ import {
   skillEntry,
 } from "@modelcontextprotocol/server/ext/skills";
 import { mapConcurrent } from "./skill-discovery.js";
-import { parseSkillDocument } from "./skill-document.js";
+import { NOT_UTF8, parseSkillDocument } from "./skill-document.js";
 import { SkillProblem, walkFiles } from "./skill-files.js";
 import {
   optionalFieldProblems,
@@ -41,7 +41,7 @@ interface HashedFile {
  * official client only reads a part of YAML, so let its reader decide.
  */
 async function readHeader(content: Buffer): Promise<HashedFile["header"]> {
-  if (!isUtf8(content)) return { problem: "SKILL.md is not valid UTF-8" };
+  if (!isUtf8(content)) return { problem: NOT_UTF8 };
   const text = content.toString("utf8");
   const [error] = validateSkillContent(text).errors;
   if (error) return { problem: error };

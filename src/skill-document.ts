@@ -1,4 +1,5 @@
 import { MAX_FILE_BYTES, openRegularFile } from "./skill-files.js";
+import { isUtf8 } from "node:buffer";
 import { StringDecoder } from "node:string_decoder";
 import YAML from "yaml";
 import type { Skill, SkillMetadata } from "./types.js";
@@ -6,6 +7,8 @@ import type { Skill, SkillMetadata } from "./types.js";
 const HEADER_CHUNK_BYTES = 4096;
 const MAX_HEADER_BYTES = 64 * 1024;
 const HEADER_TOO_LARGE = `SKILL.md frontmatter exceeds ${MAX_HEADER_BYTES} bytes`;
+export const NOT_UTF8 =
+  "SKILL.md is not valid UTF-8. Save it in that encoding.";
 
 export interface SkillDocument {
   frontmatter: Record<string, unknown>;
@@ -73,6 +76,8 @@ const hasMark = (header: string) =>
 export function parseSkillDocument(content: string): SkillDocument {
   const opening = /^\uFEFF?---[ \t]*\r?\n/.exec(content);
   if (!opening) {
+    // Text in UTF-16, as older versions of PowerShell write it, looks like this.
+    if (/^\uFFFD|\0/.test(content)) throw new Error(NOT_UTF8);
     throw new Error("SKILL.md must start with YAML frontmatter (---)");
   }
 
@@ -146,33 +151,44 @@ export function skillMetadata(
 export const instructions = ({ content, path }: Skill): string =>
   content.replaceAll("${CLAUDE_SKILL_DIR}", () => path);
 
-export async function readSkillText(filePath: string): Promise<string> {
+async function readBytes(filePath: string): Promise<Buffer> {
   const { handle: file, stat } = await openRegularFile(filePath);
   try {
     // For a small prompt, reuse the size we already checked. readFile() would
     // request it again. Keep Node's chunked reader for larger documents.
     const size = Number(stat.size);
-    if (size > MAX_FILE_BYTES) return await file.readFile("utf8");
+    if (size > MAX_FILE_BYTES) return await file.readFile();
     const first = Buffer.allocUnsafe(size + 1);
     const { bytesRead } = await file.read(first, 0, first.length, null);
-    if (bytesRead === size) return first.toString("utf8", 0, bytesRead);
+    const start = first.subarray(0, bytesRead);
+    if (bytesRead === size) return start;
 
-    // A short read or growth can split a code point. Read the remainder from
-    // the current position and decode the combined bytes exactly once.
-    const tail = await file.readFile();
-    return Buffer.concat([first.subarray(0, bytesRead), tail]).toString("utf8");
+    // After a short read or growth, read the rest from the current position.
+    return Buffer.concat([start, await file.readFile()]);
   } finally {
     await file.close();
   }
+}
+
+/** Decode all bytes at once, because a short read can split a character. */
+export const readSkillText = async (filePath: string): Promise<string> =>
+  (await readBytes(filePath)).toString("utf8");
+
+/** Gives nothing for a file that is not UTF-8 and would lose characters. */
+export async function readTextToCheck(
+  filePath: string
+): Promise<string | undefined> {
+  const bytes = await readBytes(filePath);
+  return isUtf8(bytes) ? bytes.toString("utf8") : undefined;
 }
 
 /** A complete first line of the instructions. */
 const FIRST_LINE = /\S[^\n]*\n/;
 
 /**
- * Read the header and the first line after it, which is enough to list or check
- * a skill. A line ending in "---" at a chunk boundary could be part of a longer
- * YAML line. Only accept a closing delimiter without a newline when we reach EOF.
+ * Read the header and the first line after it, which is enough to list a skill.
+ * A line ending in "---" at a chunk boundary could be part of a longer YAML
+ * line. Only accept a closing delimiter without a newline when we reach EOF.
  */
 export async function readSkillPrefix(filePath: string): Promise<string> {
   const { handle: file } = await openRegularFile(filePath);

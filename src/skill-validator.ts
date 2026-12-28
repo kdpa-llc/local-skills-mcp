@@ -1,8 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
+  NOT_UTF8,
   parseSkillDocument,
-  readSkillPrefix,
+  readTextToCheck,
   type SkillDocument,
 } from "./skill-document.js";
 import { isKebabCase } from "./skill-name.js";
@@ -185,7 +186,9 @@ export async function validateSkillFile(
   skillFilePath: string
 ): Promise<SkillValidationResult> {
   try {
-    const content = await readSkillPrefix(skillFilePath);
+    const content = await readTextToCheck(skillFilePath);
+    if (content === undefined)
+      return { valid: false, errors: [NOT_UTF8], warnings: [] };
     const dir = path.dirname(path.resolve(skillFilePath));
     const result = validateSkillContent(content, path.basename(dir));
     // A disk that ignores case also opens "skill.md" under this name.

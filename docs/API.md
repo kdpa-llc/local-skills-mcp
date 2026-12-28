@@ -320,7 +320,8 @@ can occupy up to 64 KiB.
 
 Errors cover a missing `name` or `description`, a `name` that is not kebab-case
 or is over 64 characters, a reserved tool name, a `description` over 1024
-characters, and a value that YAML only accepts in quotes.
+characters, a value that YAML only accepts in quotes, and a file that is not
+valid UTF-8.
 
 Everything else is a warning and leaves `valid` as `true`. Warnings cover
 
@@ -664,5 +665,5 @@ const saved = await validateSkillFile("./skills/release-notes/SKILL.md");
 console.log(saved.valid, saved.errors);
 ```
 
-Both return the same findings as `validate_skill`. File validation reads
-through the first non-whitespace body text, enough to detect an empty prompt.
+Both return the same findings as `validate_skill`. File validation also checks
+that the whole file is UTF-8 and has the right name.

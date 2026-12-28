@@ -131,8 +131,8 @@ describe("SKILL.md across loading, listing, and validation", () => {
     expect(handle.fd).toBe(-1);
   });
 
-  it("validates a large prompt without reading beyond its first line", async () => {
-    const header = `---\nname: guide\ndescription: ${description}\n---\n`;
+  it("lists a large prompt without reading beyond its first line", async () => {
+    const header = "---\nname: guide\n---\n";
     // A non-whitespace character starting in the last byte of a chunk.
     const blankLines = "\n".repeat(12287 - Buffer.byteLength(header));
     const content = header + blankLines + "🌍\n" + "x".repeat(1024 * 1024);
@@ -141,12 +141,33 @@ describe("SKILL.md across loading, listing, and validation", () => {
     const reads = vi.spyOn(handle, "read");
     const fullReads = vi.spyOn(handle, "readFile");
     vi.spyOn(fs, "open").mockResolvedValueOnce(handle);
-    expect(await validateSkillFile(file)).toEqual(
-      validateSkillContent(content)
-    );
+    expect((await loader.getSkillMetadata(name)).description).toBe("🌍");
     expect(reads).toHaveBeenCalledTimes(4);
     expect(fullReads).not.toHaveBeenCalled();
     expect(handle.fd).toBe(-1);
+  });
+
+  it("asks for UTF-8 when a character is broken, wherever it is", async () => {
+    const start = `---\nname: guide\ndescription: ${description}\n---\n`;
+    const reason = "SKILL.md is not valid UTF-8. Save it in that encoding.";
+    const invalid = { valid: false, errors: [reason], warnings: [] };
+    const long = start + "x\n".repeat(200_000);
+    for (const content of [start, long]) {
+      await fs.writeFile(file, content + "café �");
+      expect((await validateSkillFile(file)).valid).toBe(true);
+      await fs.writeFile(file, content + "café", "latin1");
+      expect(await validateSkillFile(file)).toEqual(invalid);
+      // Every other character is still useful.
+      expect((await loader.loadSkill(name)).content).toMatch(/caf�$/);
+    }
+
+    // Older versions of PowerShell write this with ">". Without the mark at the
+    // start, every other byte is zero, which is valid UTF-8.
+    for (const mark of ["\uFEFF", ""]) {
+      await fs.writeFile(file, mark + start, "utf16le");
+      expect(await validateSkillFile(file)).toEqual(invalid);
+      await expect(loader.loadSkill(name)).rejects.toThrow(reason);
+    }
   });
 
   it("reads past several blank chunks to report an empty body", async () => {
