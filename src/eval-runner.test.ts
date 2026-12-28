@@ -69,6 +69,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 });
@@ -286,6 +287,17 @@ describe.runIf(posix)("an evaluation", () => {
     vi.stubEnv("OLD", "1");
     await expect(evaluate("echo {}")).rejects.toThrow(
       /requirements: Python 3.10 or newer \(python3 or python\)$/
+    );
+  });
+
+  it("reports a script that cannot start", async () => {
+    // A process cannot start in a folder that is gone.
+    vi.spyOn(fs, "mkdirSync").mockImplementationOnce((folder) => {
+      fs.rmdirSync(path.dirname(String(folder)));
+      return undefined;
+    });
+    await expect(evaluate("echo {}")).rejects.toThrow(
+      "Failed to start run_loop.py: spawn /bin/sh ENOENT"
     );
   });
 
