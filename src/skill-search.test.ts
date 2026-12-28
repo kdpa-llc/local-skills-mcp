@@ -561,6 +561,33 @@ describe("accents", () => {
     expect(search("한", "any", items)).toEqual(["korean"]);
   });
 
+  it("shows what a skill does and the part that matches", () => {
+    const filler = "word ".repeat(80);
+    const items = entries({
+      billing: `Answers questions. ${filler}Covers refunds. ${filler}`,
+    });
+    const [{ description }] = rankedPage(items, "refunds", 0, 1).results;
+    expect(description).toMatch(
+      /^Answers questions\. .*\.\.\..* Covers refunds\. .*\.\.\.$/
+    );
+    expect(description).toHaveLength(240);
+  });
+
+  it("keeps the text of a weak match short", () => {
+    const filler = "word ".repeat(80);
+    const items = entries({
+      "database-migration": `Plans the migration of a database. ${filler}`,
+      minutes: `Takes notes. ${filler}Use it in a review meeting.`,
+    });
+    const query = "review the database migration";
+    const [best, weak] = rankedPage(items, query, 0, 5).results;
+    expect(best.name).toBe("database-migration");
+    expect(best.description).toHaveLength(240);
+    expect(weak.description).toBe(`${items[1].description.slice(0, 97)}...`);
+    // The best match can be on an earlier page.
+    expect(rankedPage(items, query, 1, 1).results).toEqual([weak]);
+  });
+
   it("still cuts a long description at the right place", () => {
     const items = entries({
       doc: `${"e\u0301".repeat(160)} TARGET ${"x".repeat(300)}`,
@@ -763,7 +790,7 @@ describe("typing mistakes", () => {
       "guess",
     ]);
     expect(rankedPage(list, "kuberntes", 0, 1).results[0].description).toMatch(
-      /^\.\.\..*kubernetes cluster rollback$/
+      /^intro .*\.\.\..* kubernetes cluster rollback$/
     );
   });
 

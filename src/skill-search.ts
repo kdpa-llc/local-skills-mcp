@@ -13,6 +13,10 @@ import {
 import type { SkillSearchResult, SkillSearchPage } from "./types.js";
 
 const MAX_DESCRIPTION_CHARS = 240;
+/** In a large catalog most matches are weak: they have less than this part of
+ * the best score. The start of the description is enough for them. */
+const WEAK_SCORE = 0.2;
+const WEAK_DESCRIPTION_CHARS = 100;
 /** A guess counts less than the same hit for a word as typed. */
 const GUESS_WEIGHT = 0.25;
 /** A longer query finds enough skills without guesses. */
@@ -82,31 +86,27 @@ function fieldsFor(skill: SkillSummary): FoldedFields {
   return fields;
 }
 
-/** Keep a late match visible even when most of the description is omitted. */
-export function excerpt(
-  text: string,
-  limit: number,
-  match = 0,
-  length = 0
-): string {
+/** Never keep one half of an emoji. */
+const cut = (text: string, start: number, end?: number) =>
+  text.slice(start, end).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
+
+/** The start of a description says what the skill does. If the match comes much
+ * later, leave out the part between them. */
+function excerpt(text: string, limit: number, match = 0, length = 0): string {
   if (text.length <= limit) return text;
-  let start =
-    match + length <= limit - 3
-      ? 0
-      : Math.max(0, Math.min(match - 60, text.length - limit + 3));
-  if (start > 0 && /[\uDC00-\uDFFF]/.test(text[start])) start++;
-  const prefix = start > 0 ? "..." : "";
-  if (start + limit - prefix.length >= text.length)
-    return prefix + text.slice(start);
-  let end = start + limit - prefix.length - 3;
-  if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
-  return prefix + text.slice(start, end) + "...";
+  const head = Math.floor(limit / 3);
+  const tail = limit - head - 3;
+  const start = Math.min(match - 40, text.length - tail);
+  if (match + length <= limit - 3 || start <= head)
+    return cut(text, 0, limit - 3) + "...";
+  return cut(text, 0, head) + "..." + excerpt(cut(text, start), tail);
 }
 
 export function searchResult(
   skill: SkillSummary,
   match = 0,
-  length = 0
+  length = 0,
+  limit = MAX_DESCRIPTION_CHARS
 ): SkillSearchResult {
   // Accent stripping and case folding can change text length (e.g. combining
   // marks or Turkish dotted I). Map folded offsets back by base+mark cluster.
@@ -131,12 +131,7 @@ export function searchResult(
   }
   return {
     name: skill.name,
-    description: excerpt(
-      skill.description,
-      MAX_DESCRIPTION_CHARS,
-      match,
-      length
-    ),
+    description: excerpt(skill.description, limit, match, length),
     source: skill.source,
     ...(skill.disableModelInvocation && { disableModelInvocation: true }),
   };
@@ -329,10 +324,13 @@ export function rankedPage(
       compareNames(a.skill.name, b.skill.name)
   );
   const page = matches.slice(offset, offset + size);
+  const weak = WEAK_SCORE * (matches[0]?.score ?? 0);
   return {
     ...makePage(
-      page.map(({ skill, first }) =>
-        searchResult(skill, first.at, first.length)
+      page.map(({ skill, first, score }) =>
+        score < weak
+          ? searchResult(skill, 0, 0, WEAK_DESCRIPTION_CHARS)
+          : searchResult(skill, first.at, first.length)
       ),
       matches.length,
       offset

@@ -119,9 +119,13 @@ from a two-match catalog follows.
 }
 ```
 
-Descriptions in results are single-line excerpts up to 240 characters. Entries
-with unreadable or invalid metadata can still match by directory name. They
-have an empty description and can be inspected with `validate_skill`.
+Descriptions in results are on one line and have up to 240 characters. A longer
+one keeps its start and the part that matches. A match that is much weaker than
+the best one gets up to 100 characters, so the answer stays short with hundreds
+of skills.
+
+Entries with unreadable or invalid metadata can still match by directory name.
+They have an empty description and can be inspected with `validate_skill`.
 
 ### Pagination
 
