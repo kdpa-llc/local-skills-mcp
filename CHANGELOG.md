@@ -2,6 +2,53 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.4.0](https://github.com/kdpa-llc/local-skills-mcp/compare/v1.3.1...v1.4.0) (2026-12-29)
+
+### Features
+
+* explain why no skills were found ([751f09f](https://github.com/kdpa-llc/local-skills-mcp/commit/751f09f268e08f8a64c0c9649d19f95392dadf01))
+* fill in the task and the skill's folder like Claude Code ([bb3e899](https://github.com/kdpa-llc/local-skills-mcp/commit/bb3e8999a3631ee5f2b79c16010e110ff96e6f89))
+* find a skill by the name in its header ([99040e3](https://github.com/kdpa-llc/local-skills-mcp/commit/99040e330fb2217caad1870367f8d13efaeeacd5))
+* find skills despite typos, accents and word forms ([f541113](https://github.com/kdpa-llc/local-skills-mcp/commit/f5411133a63b6f28ee304dce8e269d86189e66c4))
+* keep search answers short and say what each skill does ([4726cbe](https://github.com/kdpa-llc/local-skills-mcp/commit/4726cbe48d1eaafb6b8a58cf5e7d707dd16e0723))
+* load skills without a name, a description or quotes ([0728d29](https://github.com/kdpa-llc/local-skills-mcp/commit/0728d294c017daa96b0ff5a1baf864ce54406805))
+* name the closest skills after a wrong name ([ea149b6](https://github.com/kdpa-llc/local-skills-mcp/commit/ea149b6b730af5e625ec7d8cc3ce134370598371))
+* rank the topic of a request above its other words ([7cb09b0](https://github.com/kdpa-llc/local-skills-mcp/commit/7cb09b080aec9aabe704e211f0171206412cea6b))
+* tell the agent what a skill needs to run ([a4a31b2](https://github.com/kdpa-llc/local-skills-mcp/commit/a4a31b2081ef3a33fb5282a3461c72e50e0fe62e))
+
+### Bug Fixes
+
+* answer the last request without a line break ([e1f7cb8](https://github.com/kdpa-llc/local-skills-mcp/commit/e1f7cb8bd97b10b15632df69baa7ed2d39b2f2f5))
+* ask for UTF-8 when a skill file has another encoding ([955f04c](https://github.com/kdpa-llc/local-skills-mcp/commit/955f04c22e0803e8adbf6064b98c6ae2d6655cff))
+* check an evaluation before it costs money ([36e921e](https://github.com/kdpa-llc/local-skills-mcp/commit/36e921edc667dcb8c6100a647c69aa446acb2932))
+* count only the skills that an agent can find ([bc40606](https://github.com/kdpa-llc/local-skills-mcp/commit/bc406066e54a935693920ffd8df95dfd8dc28306))
+* count the whole tool description towards --menu-chars ([9a06af5](https://github.com/kdpa-llc/local-skills-mcp/commit/9a06af576fc13a9aa79738803d29f86c24cf88c3))
+* give the real reason when a skill file cannot be read ([3f2cbfb](https://github.com/kdpa-llc/local-skills-mcp/commit/3f2cbfbd4a53d83a2494fd265a706c87e5e8a851))
+* keep a folder name from adding a row to the check report ([0a6df91](https://github.com/kdpa-llc/local-skills-mcp/commit/0a6df912e0e8d7579aac5917970cc551f725f521))
+* keep a skill from changing other lines in the terminal ([9e2566a](https://github.com/kdpa-llc/local-skills-mcp/commit/9e2566a41f99745f9b8f01df77730c6b30979ee7))
+* keep a skill marked with 1 out of the agent's lists ([859006e](https://github.com/kdpa-llc/local-skills-mcp/commit/859006e972850d0e88cf4edcf03d78ef3b3d211f))
+* leave out native skills that the official client refuses ([61bffb6](https://github.com/kdpa-llc/local-skills-mcp/commit/61bffb683b38cee2b2e8effb4987213c426edbfc))
+* list evaluate_skill only where it can run ([c29d590](https://github.com/kdpa-llc/local-skills-mcp/commit/c29d59097e521195ee70c5ef14db1d56d7519a99))
+* log a transport error only once ([ac60204](https://github.com/kdpa-llc/local-skills-mcp/commit/ac602044a6565701ce00ad27925c24785b3ece46))
+* name the real problem with a wrong number ([82fcc57](https://github.com/kdpa-llc/local-skills-mcp/commit/82fcc5771f8e4e0aec4758d605bcba1951b7e59c))
+* pick the same copy of a skill in every language ([91c127a](https://github.com/kdpa-llc/local-skills-mcp/commit/91c127a36d6e42fa8ee71341ecb19bb76ea61f1a))
+* print one line for a folder that cannot be read ([66d5308](https://github.com/kdpa-llc/local-skills-mcp/commit/66d530897da13da7bef16e75d88b52c5a85faf83))
+* report broken links to skills ([97347d9](https://github.com/kdpa-llc/local-skills-mcp/commit/97347d953e99ffc41e139d597b913e1382b88abd))
+* report skills that break elsewhere and drop false warnings ([a8b426e](https://github.com/kdpa-llc/local-skills-mcp/commit/a8b426e210416507fa0a02f52c3411d10af73d95))
+* stop paid model runs when an evaluation ends early ([f929f4d](https://github.com/kdpa-llc/local-skills-mcp/commit/f929f4d937ccd633c868193d61d88bfdfb8f7092))
+
+### Documentation
+
+* correct descriptions that no longer match the server ([7f7d981](https://github.com/kdpa-llc/local-skills-mcp/commit/7f7d98112da70dfd5565128ff194897ea1bdc8f1))
+* explain how to use skills from ~/.agents/skills ([d83cd19](https://github.com/kdpa-llc/local-skills-mcp/commit/d83cd1943232446045e095e49ec1397b771ec758))
+* show how to add the server to each client ([8ad67a8](https://github.com/kdpa-llc/local-skills-mcp/commit/8ad67a874610904567c885a32fa3d0494c024be3))
+* start native skills without npx ([477a311](https://github.com/kdpa-llc/local-skills-mcp/commit/477a3115142196aff22d24298c2503d4bca79f3d))
+
+### Code Refactoring
+
+* keep the script that ends an evaluation in one file ([727c25e](https://github.com/kdpa-llc/local-skills-mcp/commit/727c25e8bb45cea48ee195a0763d522b941b6d21))
+* shorten the handling of options and arguments ([7bfb2e2](https://github.com/kdpa-llc/local-skills-mcp/commit/7bfb2e2caa6c8ce2527dc938bbf9f937b044d371))
+
 ## <small>1.3.1 (2026-12-28)</small>
 
 - fix: list new versions in the MCP Registry (#132) ([18cc101](https://github.com/kdpa-llc/local-skills-mcp/commit/18cc101)), closes [#132](https://github.com/kdpa-llc/local-skills-mcp/issues/132)
